@@ -1,0 +1,55 @@
+"""输出 schema。"""
+
+from pydantic import BaseModel, Field
+
+from epsloadpath.core.tracing import TraceStep
+from epsloadpath.schemas.inputs import ShaftLoad
+
+
+class BearingReaction(BaseModel):
+    """轴承反力。"""
+
+    name: str
+    force_x_N: float
+    force_y_N: float
+    force_z_N: float
+
+
+class SupportSolveResult(BaseModel):
+    """两轴承支承求解结果。"""
+
+    left_reaction: BearingReaction
+    right_reaction: BearingReaction
+    checks: dict[str, float] = Field(default_factory=dict)
+    assumptions: list[str] = Field(default_factory=list)
+    trace: list[TraceStep] = Field(default_factory=list)
+
+
+class HelicalPinionRackResult(BaseModel):
+    """斜齿轮齿条啮合结果。"""
+
+    rack_force_N: float
+    shaft_load: ShaftLoad
+    assumptions: list[str] = Field(default_factory=list)
+    trace: list[TraceStep] = Field(default_factory=list)
+
+
+class WormGearMeshResult(BaseModel):
+    """蜗杆蜗轮啮合结果。"""
+
+    output_torque_Nm: float
+    worm_load: ShaftLoad
+    wheel_load: ShaftLoad
+    assumptions: list[str] = Field(default_factory=list)
+    trace: list[TraceStep] = Field(default_factory=list)
+
+
+class Stage1Result(BaseModel):
+    """首版总装结果。"""
+
+    worm_mesh: WormGearMeshResult
+    helical_mesh: HelicalPinionRackResult
+    worm_support: SupportSolveResult
+    wheel_support: SupportSolveResult
+    assumptions: list[str] = Field(default_factory=list)
+    trace: list[TraceStep] = Field(default_factory=list)

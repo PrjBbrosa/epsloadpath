@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Design Playground — 排版 · 布局 · 按钮</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --ui-bg: #1a1a1e;
+    --ui-surface: #25252a;
+    --ui-border: #35353a;
+    --ui-text: #e0e0e0;
+    --ui-text-dim: #888;
+    --ui-accent: #6c8cff;
+    --ui-accent-dim: #4a6acc;
+  }
+
+  body {
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    background: var(--ui-bg);
+    color: var(--ui-text);
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    grid-template-rows: 1fr auto;
+    overflow: hidden;
+  }
+
+  /* ── Controls Panel ── */
+  .controls {
+    grid-row: 1 / 3;
+    background: var(--ui-surface);
+    border-right: 1px solid var(--ui-border);
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .controls::-webkit-scrollbar { width: 6px; }
+  .controls::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: 3px; }
+
+  .controls h1 {
+    font-size: 15px; font-weight: 600; margin-bottom: 12px;
+    color: var(--ui-accent); letter-spacing: 0.5px;
+  }
+
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .preset-btn {
+    font-size: 11px; padding: 4px 10px; border: 1px solid var(--ui-border);
+    border-radius: 4px; background: transparent; color: var(--ui-text-dim);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .preset-btn:hover, .preset-btn.active {
+    border-color: var(--ui-accent); color: var(--ui-accent);
+    background: rgba(108,140,255,0.08);
+  }
+
+  .section { margin-bottom: 14px; border: 1px solid var(--ui-border); border-radius: 6px; overflow: hidden; }
+  .section-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: rgba(255,255,255,0.02); cursor: pointer;
+    user-select: none; font-size: 12px; font-weight: 600;
+    letter-spacing: 1px; text-transform: uppercase; color: var(--ui-text-dim);
+  }
+  .section-header .arrow { transition: transform 0.2s; font-size: 10px; }
+  .section.collapsed .section-body { display: none; }
+  .section.collapsed .arrow { transform: rotate(-90deg); }
+  .section-body { padding: 10px 12px; }
+
+  .ctrl { margin-bottom: 10px; }
+  .ctrl label {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; color: var(--ui-text-dim); margin-bottom: 4px;
+  }
+  .ctrl label .val {
+    font-family: "SF Mono", "Fira Code", Consolas, monospace;
+    color: var(--ui-text); font-size: 11px;
+  }
+  .ctrl input[type="range"] {
+    width: 100%; height: 4px; -webkit-appearance: none; appearance: none;
+    background: var(--ui-border); border-radius: 2px; outline: none;
+  }
+  .ctrl input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--ui-accent); cursor: pointer;
+  }
+  .ctrl select {
+    width: 100%; padding: 5px 8px; font-size: 11px; background: var(--ui-bg);
+    color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 4px; outline: none;
+  }
+  .ctrl input[type="color"] {
+    width: 32px; height: 24px; border: 1px solid var(--ui-border);
+    border-radius: 4px; background: none; cursor: pointer; padding: 0;
+  }
+  .color-row { display: flex; align-items: center; gap: 8px; }
+  .color-row span { font-size: 11px; color: var(--ui-text-dim); }
+
+  .preview-wrapper {
+    position: relative; overflow-y: auto; padding: 32px;
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  .preview-frame {
+    width: 100%; max-width: 960px; min-height: 500px;
+    border-radius: 8px; overflow: hidden; transition: all 0.25s ease;
+  }
+
+  .prompt-area {
+    background: var(--ui-surface); border-top: 1px solid var(--ui-border);
+    padding: 12px 24px; display: flex; gap: 12px; align-items: flex-start;
+  }
+  .prompt-text {
+    flex: 1; font-family: "SF Mono", "Fira Code", Consolas, monospace;
+    font-size: 12px; line-height: 1.6; color: var(--ui-text);
+    max-height: 100px; overflow-y: auto; white-space: pre-wrap;
+  }
+  .copy-btn {
+    flex-shrink: 0; padding: 6px 14px; font-size: 12px;
+    background: var(--ui-accent); color: #fff; border: none;
+    border-radius: 4px; cursor: pointer; transition: all 0.15s; white-space: nowrap;
+  }
+  .copy-btn:hover { background: var(--ui-accent-dim); }
+
+  .bg-toggle { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; }
+  .bg-toggle button {
+    width: 24px; height: 24px; border-radius: 4px;
+    border: 2px solid transparent; cursor: pointer; transition: border-color 0.15s;
+  }
+  .bg-toggle button.active { border-color: var(--ui-accent); }
+  .bg-toggle .bg-light { background: #ffffff; }
+  .bg-toggle .bg-dark { background: #1a1a1e; }
+</style>
+</head>
+<body>
+
+<!-- ════ CONTROLS ════ -->
+<div class="controls">
+  <h1>Design Playground</h1>
+
+  <div class="presets">
+    <button class="preset-btn active" onclick="applyPreset('modern')">Modern</button>
+    <button class="preset-btn" onclick="applyPreset('brutalist')">Brutalist</button>
+    <button class="preset-btn" onclick="applyPreset('soft')">Soft</button>
+    <button class="preset-btn" onclick="applyPreset('compact')">Compact</button>
+    <button class="preset-btn" onclick="applyPreset('editorial')">Editorial</button>
+  </div>
+
+  <!-- Typography -->
+  <div class="section" id="sec-typo">
+    <div class="section-header" onclick="toggleSection('sec-typo')">
+      <span>Typography 排版</span><span class="arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="ctrl"><label>Base Size <span class="val" id="v-baseSize">16px</span></label>
+        <input type="range" min="12" max="24" value="16" oninput="s('baseSize',+this.value)"></div>
+      <div class="ctrl"><label>Scale Ratio <span class="val" id="v-scaleRatio">1.25</span></label>
+        <input type="range" min="110" max="162" value="125" oninput="s('scaleRatio',this.value/100)"></div>
+      <div class="ctrl"><label>Body Line Height <span class="val" id="v-bodyLH">1.6</span></label>
+        <input type="range" min="120" max="200" value="160" oninput="s('bodyLH',this.value/100)"></div>
+      <div class="ctrl"><label>Heading Line Height <span class="val" id="v-headingLH">1.2</span></label>
+        <input type="range" min="100" max="160" value="120" oninput="s('headingLH',this.value/100)"></div>
+      <div class="ctrl"><label>Heading Weight <span class="val" id="v-headingWeight">700</span></label>
+        <input type="range" min="400" max="900" step="100" value="700" oninput="s('headingWeight',+this.value)"></div>
+      <div class="ctrl"><label>Body Font</label>
+        <select onchange="s('bodyFont',this.value)">
+          <option value='-apple-system,"Helvetica Neue",sans-serif'>System (SF Pro)</option>
+          <option value='"Inter",sans-serif'>Inter</option>
+          <option value='"Georgia",serif'>Georgia (Serif)</option>
+          <option value='"PingFang SC","Noto Sans SC",sans-serif'>PingFang SC</option>
+        </select></div>
+      <div class="ctrl"><label>Heading Font</label>
+        <select onchange="s('headingFont',this.value)">
+          <option value='inherit'>Same as Body</option>
+          <option value='-apple-system,"Helvetica Neue",sans-serif'>System (SF Pro)</option>
+          <option value='"Inter",sans-serif'>Inter</option>
+          <option value='"Georgia",serif'>Georgia (Serif)</option>
+          <option value='"PingFang SC","Noto Sans SC",sans-serif'>PingFang SC</option>
+        </select></div>
+      <div class="ctrl"><label>Letter Spacing <span class="val" id="v-letterSpacing">0.00em</span></label>
+        <input type="range" min="-5" max="15" value="0" oninput="s('letterSpacing',this.value/100)"></div>
+      <div class="ctrl"><label>Paragraph Spacing <span class="val" id="v-paraSpacing">16px</span></label>
+        <input type="range" min="4" max="40" value="16" oninput="s('paraSpacing',+this.value)"></div>
+    </div>
+  </div>
+
+  <!-- Layout -->
+  <div class="section" id="sec-layout">
+    <div class="section-header" onclick="toggleSection('sec-layout')">
+      <span>Layout 布局</span><span class="arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="ctrl"><label>Content Max Width <span class="val" id="v-contentWidth">720px</span></label>
+        <input type="range" min="480" max="1200" step="20" value="720" oninput="s('contentWidth',+this.value)"></div>
+      <div class="ctrl"><label>Horizontal Padding <span class="val" id="v-hPadding">32px</span></label>
+        <input type="range" min="12" max="80" value="32" oninput="s('hPadding',+this.value)"></div>
+      <div class="ctrl"><label>Vertical Padding <span class="val" id="v-vPadding">40px</span></label>
+        <input type="range" min="12" max="80" value="40" oninput="s('vPadding',+this.value)"></div>
+      <div class="ctrl"><label>Card Padding <span class="val" id="v-cardPadding">24px</span></label>
+        <input type="range" min="8" max="48" value="24" oninput="s('cardPadding',+this.value)"></div>
+      <div class="ctrl"><label>Card Gap <span class="val" id="v-cardGap">20px</span></label>
+        <input type="range" min="4" max="48" value="20" oninput="s('cardGap',+this.value)"></div>
+      <div class="ctrl"><label>Border Radius <span class="val" id="v-radius">8px</span></label>
+        <input type="range" min="0" max="24" value="8" oninput="s('radius',+this.value)"></div>
+      <div class="ctrl"><label>Shadow Depth <span class="val" id="v-shadowDepth">2</span></label>
+        <input type="range" min="0" max="5" value="2" oninput="s('shadowDepth',+this.value)"></div>
+      <div class="ctrl"><label>Border Width <span class="val" id="v-borderWidth">0px</span></label>
+        <input type="range" min="0" max="3" value="0" oninput="s('borderWidth',+this.value)"></div>
+      <div class="ctrl"><label>Grid Columns <span class="val" id="v-gridCols">2</span></label>
+        <input type="range" min="1" max="4" value="2" oninput="s('gridCols',+this.value)"></div>
+    </div>
+  </div>
+
+  <!-- Button -->
+  <div class="section" id="sec-btn">
+    <div class="section-header" onclick="toggleSection('sec-btn')">
+      <span>Button 按钮</span><span class="arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="ctrl"><label>Button Radius <span class="val" id="v-btnRadius">6px</span></label>
+        <input type="range" min="0" max="50" value="6" oninput="s('btnRadius',+this.value)"></div>
+      <div class="ctrl"><label>H Padding <span class="val" id="v-btnPadH">20px</span></label>
+        <input type="range" min="8" max="48" value="20" oninput="s('btnPadH',+this.value)"></div>
+      <div class="ctrl"><label>V Padding <span class="val" id="v-btnPadV">10px</span></label>
+        <input type="range" min="4" max="24" value="10" oninput="s('btnPadV',+this.value)"></div>
+      <div class="ctrl"><label>Font Size <span class="val" id="v-btnFontSize">14px</span></label>
+        <input type="range" min="11" max="20" value="14" oninput="s('btnFontSize',+this.value)"></div>
+      <div class="ctrl"><label>Font Weight <span class="val" id="v-btnWeight">600</span></label>
+        <input type="range" min="400" max="800" step="100" value="600" oninput="s('btnWeight',+this.value)"></div>
+      <div class="ctrl"><label>Letter Spacing <span class="val" id="v-btnLS">0.00em</span></label>
+        <input type="range" min="0" max="20" value="0" oninput="s('btnLS',this.value/100)"></div>
+      <div class="ctrl"><label>Text Transform</label>
+        <select onchange="s('btnTransform',this.value)">
+          <option value="none">none</option>
+          <option value="uppercase">UPPERCASE</option>
+          <option value="capitalize">Capitalize</option>
+        </select></div>
+      <div class="ctrl"><label>Hover Shadow <span class="val" id="v-btnHoverShadow">yes</span></label>
+        <input type="range" min="0" max="1" value="1" oninput="s('btnHoverShadow',+this.value)"></div>
+      <div class="ctrl"><label>Hover Lift <span class="val" id="v-btnHoverLift">1px</span></label>
+        <input type="range" min="0" max="4" value="1" oninput="s('btnHoverLift',+this.value)"></div>
+    </div>
+  </div>
+
+  <!-- Colors -->
+  <div class="section" id="sec-color">
+    <div class="section-header" onclick="toggleSection('sec-color')">
+      <span>Color 配色</span><span class="arrow">▼</span>
+    </div>
+    <div class="section-body">
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#4a6aff" onchange="s('accentColor',this.value)">
+        <span>Accent 强调色</span></div></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#ffffff" onchange="s('bgColor',this.value)">
+        <span>Background 背景色</span></div></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#f5f5f7" onchange="s('surfaceColor',this.value)">
+        <span>Surface 表面色</span></div></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#111111" onchange="s('textColor',this.value)">
+        <span>Text 文字色</span></div></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#e0e0e0" onchange="s('borderColor',this.value)">
+        <span>Border 边框色</span></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ════ PREVIEW ════ -->
+<div class="preview-wrapper">
+  <div class="bg-toggle">
+    <button class="bg-light active" onclick="setBg('light',this)"></button>
+    <button class="bg-dark" onclick="setBg('dark',this)"></button>
+  </div>
+  <div class="preview-frame" id="preview"></div>
+</div>
+
+<!-- ════ PROMPT ════ -->
+<div class="prompt-area">
+  <div class="prompt-text" id="promptText">Loading…</div>
+  <button class="copy-btn" id="copyBtn" onclick="copyPrompt()">Copy</button>
+</div>
+
+<script>
+const DEFAULTS = {
+  baseSize:16, scaleRatio:1.25, bodyLH:1.6, headingLH:1.2, headingWeight:700,
+  bodyFont:'-apple-system,"Helvetica Neue",sans-serif', headingFont:'inherit',
+  letterSpacing:0, paraSpacing:16,
+  contentWidth:720, hPadding:32, vPadding:40, cardPadding:24, cardGap:20,
+  radius:8, shadowDepth:2, borderWidth:0, gridCols:2,
+  btnRadius:6, btnPadH:20, btnPadV:10, btnFontSize:14, btnWeight:600,
+  btnLS:0, btnTransform:'none', btnHoverShadow:1, btnHoverLift:1,
+  accentColor:'#4a6aff', bgColor:'#ffffff', surfaceColor:'#f5f5f7',
+  textColor:'#111111', borderColor:'#e0e0e0',
+};
+
+const PRESETS = {
+  modern: { ...DEFAULTS },
+  brutalist: {
+    baseSize:17, scaleRatio:1.33, bodyLH:1.5, headingLH:1.05, headingWeight:900,
+    bodyFont:'-apple-system,"Helvetica Neue",sans-serif', headingFont:'inherit',
+    letterSpacing:0, paraSpacing:20,
+    contentWidth:800, hPadding:40, vPadding:48, cardPadding:28, cardGap:2,
+    radius:0, shadowDepth:0, borderWidth:2, gridCols:2,
+    btnRadius:0, btnPadH:24, btnPadV:12, btnFontSize:13, btnWeight:700,
+    btnLS:0.08, btnTransform:'uppercase', btnHoverShadow:0, btnHoverLift:0,
+    accentColor:'#000000', bgColor:'#ffffff', surfaceColor:'#ffffff',
+    textColor:'#000000', borderColor:'#000000',
+  },
+  soft: {
+    baseSize:16, scaleRatio:1.2, bodyLH:1.7, headingLH:1.3, headingWeight:600,
+    bodyFont:'"Georgia",serif', headingFont:'inherit',
+    letterSpacing:0.01, paraSpacing:18,
+    contentWidth:660, hPadding:36, vPadding:44, cardPadding:28, cardGap:24,
+    radius:16, shadowDepth:3, borderWidth:0, gridCols:2,
+    btnRadius:50, btnPadH:28, btnPadV:12, btnFontSize:14, btnWeight:500,
+    btnLS:0.02, btnTransform:'none', btnHoverShadow:1, btnHoverLift:2,
+    accentColor:'#7c5cbf', bgColor:'#faf9f7', surfaceColor:'#ffffff',
+    textColor:'#2d2d2d', borderColor:'#e8e4df',
+  },
+  compact: {
+    baseSize:13, scaleRatio:1.2, bodyLH:1.5, headingLH:1.15, headingWeight:700,
+    bodyFont:'"Inter",sans-serif', headingFont:'inherit',
+    letterSpacing:0, paraSpacing:10,
+    contentWidth:960, hPadding:16, vPadding:20, cardPadding:14, cardGap:10,
+    radius:4, shadowDepth:1, borderWidth:1, gridCols:3,
+    btnRadius:4, btnPadH:12, btnPadV:6, btnFontSize:12, btnWeight:600,
+    btnLS:0, btnTransform:'none', btnHoverShadow:0, btnHoverLift:0,
+    accentColor:'#0066cc', bgColor:'#ffffff', surfaceColor:'#f8f8fa',
+    textColor:'#1a1a1a', borderColor:'#dddde1',
+  },
+  editorial: {
+    baseSize:19, scaleRatio:1.414, bodyLH:1.75, headingLH:1.1, headingWeight:400,
+    bodyFont:'"Georgia",serif', headingFont:'"Georgia",serif',
+    letterSpacing:0, paraSpacing:24,
+    contentWidth:600, hPadding:24, vPadding:56, cardPadding:0, cardGap:32,
+    radius:0, shadowDepth:0, borderWidth:0, gridCols:1,
+    btnRadius:0, btnPadH:0, btnPadV:4, btnFontSize:15, btnWeight:400,
+    btnLS:0.04, btnTransform:'none', btnHoverShadow:0, btnHoverLift:0,
+    accentColor:'#c0392b', bgColor:'#fffff8', surfaceColor:'#fffff8',
+    textColor:'#222222', borderColor:'#cccccc',
+  },
+};
+
+const state = { ...DEFAULTS };
+let previewBg = 'light';
+
+function s(key, val) {
+  state[key] = val;
+  const el = document.getElementById('v-' + key);
+  if (el) {
+    if (key === 'btnHoverShadow') el.textContent = val ? 'yes' : 'no';
+    else if (key === 'letterSpacing' || key === 'btnLS') el.textContent = Number(val).toFixed(2) + 'em';
+    else if (key === 'scaleRatio') el.textContent = Number(val).toFixed(2);
+    else if (key === 'bodyLH' || key === 'headingLH') el.textContent = Number(val).toFixed(1);
+    else if (typeof val === 'number') el.textContent = val + 'px';
+    else el.textContent = val;
+  }
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  updateAll();
+}
+
+function applyPreset(name) {
+  Object.assign(state, PRESETS[name]);
+  document.querySelectorAll('.preset-btn').forEach(b =>
+    b.classList.toggle('active', b.textContent.toLowerCase() === name));
+  syncControls();
+  updateAll();
+}
+
+function syncControls() {
+  for (const key of Object.keys(state)) {
+    const el = document.getElementById('v-' + key);
+    if (el) {
+      const val = state[key];
+      if (key === 'btnHoverShadow') el.textContent = val ? 'yes' : 'no';
+      else if (key === 'letterSpacing' || key === 'btnLS') el.textContent = Number(val).toFixed(2) + 'em';
+      else if (key === 'scaleRatio') el.textContent = Number(val).toFixed(2);
+      else if (key === 'bodyLH' || key === 'headingLH') el.textContent = Number(val).toFixed(1);
+      else if (typeof val === 'number') el.textContent = val + 'px';
+      else el.textContent = val;
+    }
+  }
+  document.querySelectorAll('input[type="range"]').forEach(inp => {
+    const m = inp.getAttribute('oninput');
+    if (!m) return;
+    const km = m.match(/s\('(\w+)'/);
+    if (!km) return;
+    const key = km[1];
+    if (state[key] === undefined) return;
+    inp.value = m.includes('/100') ? state[key] * 100 : state[key];
+  });
+  document.querySelectorAll('select').forEach(sel => {
+    const m = sel.getAttribute('onchange');
+    if (!m) return;
+    const km = m.match(/s\('(\w+)'/);
+    if (!km) return;
+    sel.value = state[km[1]];
+  });
+  document.querySelectorAll('input[type="color"]').forEach(inp => {
+    const m = inp.getAttribute('onchange');
+    if (!m) return;
+    const km = m.match(/s\('(\w+)'/);
+    if (!km) return;
+    inp.value = state[km[1]];
+  });
+}
+
+function toggleSection(id) { document.getElementById(id).classList.toggle('collapsed'); }
+
+function setBg(mode, btn) {
+  previewBg = mode;
+  document.querySelectorAll('.bg-toggle button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  updateAll();
+}
+
+function shadow(depth) {
+  if (depth === 0) return 'none';
+  const s = [
+    '0 1px 2px rgba(0,0,0,0.05)',
+    '0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06)',
+    '0 4px 6px rgba(0,0,0,0.07), 0 2px 4px rgba(0,0,0,0.06)',
+    '0 10px 15px rgba(0,0,0,0.07), 0 4px 6px rgba(0,0,0,0.05)',
+    '0 20px 25px rgba(0,0,0,0.08), 0 10px 10px rgba(0,0,0,0.04)',
+  ];
+  return s[Math.min(depth, s.length) - 1];
+}
+
+function typeScale(step) { return Math.round(state.baseSize * Math.pow(state.scaleRatio, step)); }
+
+function updateAll() { renderPreview(); updatePrompt(); }
+
+function renderPreview() {
+  const bg = previewBg === 'light' ? state.bgColor : '#1a1a1e';
+  const textCol = previewBg === 'light' ? state.textColor : '#e0e0e0';
+  const dimCol = previewBg === 'light' ? '#666' : '#999';
+  const borderCol = previewBg === 'light' ? state.borderColor : '#333';
+  const surfCol = previewBg === 'light' ? state.surfaceColor : '#25252a';
+  const accent = state.accentColor;
+
+  const h1s = typeScale(4), h2s = typeScale(3), h3s = typeScale(2), smalls = typeScale(-1);
+  const hFont = state.headingFont === 'inherit' ? state.bodyFont : state.headingFont;
+  const cardBrd = state.borderWidth
+    ? `${state.borderWidth}px solid ${borderCol}`
+    : `1px solid ${previewBg==='light'?'rgba(0,0,0,0.06)':'rgba(255,255,255,0.06)'}`;
+
+  const btnBase = `display:inline-block;padding:${state.btnPadV}px ${state.btnPadH}px;font-size:${state.btnFontSize}px;font-weight:${state.btnWeight};font-family:${state.bodyFont};letter-spacing:${state.btnLS}em;text-transform:${state.btnTransform};border-radius:${state.btnRadius}px;cursor:pointer;transition:all 0.2s;text-decoration:none;`;
+  const btnP = `${btnBase}background:${accent};color:#fff;border:none;`;
+  const btnO = `${btnBase}background:transparent;color:${accent};border:1.5px solid ${accent};`;
+  const btnG = `${btnBase}background:transparent;color:${textCol};border:1.5px solid ${borderCol};`;
+
+  document.getElementById('preview').innerHTML = `
+    <style>
+      .pv-btn-primary:hover{${state.btnHoverShadow?`box-shadow:0 4px 12px ${accent}44;`:''}${state.btnHoverLift?`transform:translateY(-${state.btnHoverLift}px);`:''}}
+      .pv-btn-outline:hover{background:${accent}11;${state.btnHoverLift?`transform:translateY(-${state.btnHoverLift}px);`:''}}
+      .pv-btn-ghost:hover{background:${previewBg==='light'?'rgba(0,0,0,0.04)':'rgba(255,255,255,0.06)'};}
+      .pv-card:hover{${state.shadowDepth>0?`box-shadow:${shadow(Math.min(state.shadowDepth+1,5))};`:''}}
+    </style>
+    <div style="max-width:${state.contentWidth}px;margin:0 auto;padding:${state.vPadding}px ${state.hPadding}px;background:${bg};color:${textCol};font-family:${state.bodyFont};font-size:${state.baseSize}px;line-height:${state.bodyLH};letter-spacing:${state.letterSpacing}em;border-radius:8px;min-height:480px;">
+
+      <div style="margin-bottom:${state.paraSpacing*2}px;">
+        <h1 style="font-family:${hFont};font-size:${h1s}px;font-weight:${state.headingWeight};line-height:${state.headingLH};margin-bottom:${state.paraSpacing*0.5}px;">设计系统预览</h1>
+        <p style="color:${dimCol};font-size:${smalls}px;margin-bottom:${state.paraSpacing}px;">Typography · Layout · Buttons — 实时预览你的设计决策</p>
+        <div style="width:48px;height:3px;background:${accent};border-radius:2px;"></div>
+      </div>
+
+      <div style="margin-bottom:${state.paraSpacing*2}px;">
+        <h2 style="font-family:${hFont};font-size:${h2s}px;font-weight:${state.headingWeight};line-height:${state.headingLH};margin-bottom:${state.paraSpacing}px;">排版比例</h2>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${[['H1',4],['H2',3],['H3',2]].map(([n,lv])=>`
+            <div style="display:flex;align-items:baseline;gap:12px;">
+              <span style="font-size:${smalls}px;color:${dimCol};min-width:28px;font-family:monospace;">${n}</span>
+              <span style="font-family:${hFont};font-size:${typeScale(lv)}px;font-weight:${state.headingWeight};line-height:${state.headingLH};">标题${n.slice(1)}级 ${typeScale(lv)}px</span>
+            </div>`).join('')}
+          <div style="display:flex;align-items:baseline;gap:12px;">
+            <span style="font-size:${smalls}px;color:${dimCol};min-width:28px;font-family:monospace;">P</span>
+            <span>正文 ${state.baseSize}px — 载荷分析平台需要清晰的数据展示和精密的工程美学。</span>
+          </div>
+          <div style="display:flex;align-items:baseline;gap:12px;">
+            <span style="font-size:${smalls}px;color:${dimCol};min-width:28px;font-family:monospace;">SM</span>
+            <span style="font-size:${smalls}px;color:${dimCol};">辅助文字 ${smalls}px — 单位、标注、状态说明</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:${state.paraSpacing*2}px;">
+        <h2 style="font-family:${hFont};font-size:${h2s}px;font-weight:${state.headingWeight};line-height:${state.headingLH};margin-bottom:${state.paraSpacing}px;">卡片布局</h2>
+        <div style="display:grid;grid-template-columns:repeat(${state.gridCols},1fr);gap:${state.cardGap}px;">
+          ${[{t:'蜗杆-蜗轮',v:'87.2 Nm',d:'法向力、摩擦力、效率计算'},{t:'轴承载荷',v:'1,240 N',d:'径向力、轴向力、寿命预测'},{t:'功率损失',v:'12.4 W',d:'摩擦损失、总效率分析'},{t:'安全系数',v:'2.8',d:'齿面接触应力、弯曲应力'}].map(c=>`
+            <div class="pv-card" style="background:${surfCol};padding:${state.cardPadding}px;border-radius:${state.radius}px;border:${cardBrd};box-shadow:${shadow(state.shadowDepth)};transition:all 0.2s;">
+              <div style="font-size:${smalls}px;color:${dimCol};text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px;">${c.t}</div>
+              <div style="font-family:'SF Mono','Fira Code',Consolas,monospace;font-size:${h3s}px;font-weight:600;color:${accent};margin-bottom:8px;">${c.v}</div>
+              <div style="font-size:${smalls}px;color:${dimCol};line-height:1.5;">${c.d}</div>
+            </div>`).join('')}
+        </div>
+      </div>
+
+      <div style="margin-bottom:${state.paraSpacing*2}px;">
+        <h2 style="font-family:${hFont};font-size:${h2s}px;font-weight:${state.headingWeight};line-height:${state.headingLH};margin-bottom:${state.paraSpacing}px;">按钮风格</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:${state.paraSpacing}px;">
+          <button class="pv-btn-primary" style="${btnP}">开始计算</button>
+          <button class="pv-btn-outline" style="${btnO}">导出报告</button>
+          <button class="pv-btn-ghost" style="${btnG}">重置参数</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+          <button class="pv-btn-primary" style="${btnP}font-size:${state.btnFontSize-2}px;padding:${Math.max(state.btnPadV-3,2)}px ${Math.max(state.btnPadH-6,4)}px;">Small</button>
+          <button class="pv-btn-primary" style="${btnP}">Default</button>
+          <button class="pv-btn-primary" style="${btnP}font-size:${state.btnFontSize+2}px;padding:${state.btnPadV+4}px ${state.btnPadH+8}px;">Large</button>
+        </div>
+      </div>
+
+      <div>
+        <h3 style="font-family:${hFont};font-size:${h3s}px;font-weight:${state.headingWeight};line-height:${state.headingLH};margin-bottom:${state.paraSpacing*0.6}px;">内容排版示例</h3>
+        <p style="margin-bottom:${state.paraSpacing}px;">EPS 传动链载荷分析从蜗杆-蜗轮啮合开始，经轴承传递至转向齿条。每个模块独立计算内部载荷分布，同时通过端口契约与相邻模块交换力和扭矩。</p>
+        <p style="color:${dimCol};">系统支持静态和准静态两种求解模式。静态模式下给定单点工况直接计算；准静态模式下按离散角度序列逐点求解平衡。</p>
+      </div>
+    </div>`;
+  document.querySelector('.preview-wrapper').style.background = previewBg==='light'?'#e8e8ec':'#111114';
+}
+
+function updatePrompt() {
+  const D = DEFAULTS, parts = [];
+  const tp = [];
+  if (state.baseSize!==D.baseSize) tp.push(`base font size ${state.baseSize}px`);
+  if (state.scaleRatio!==D.scaleRatio) tp.push(`type scale ratio ${state.scaleRatio.toFixed(2)} (H1≈${typeScale(4)}px, H2≈${typeScale(3)}px)`);
+  if (state.bodyLH!==D.bodyLH) tp.push(`body line-height ${state.bodyLH}`);
+  if (state.headingLH!==D.headingLH) tp.push(`heading line-height ${state.headingLH}`);
+  if (state.headingWeight!==D.headingWeight) tp.push(`heading weight ${state.headingWeight}`);
+  if (state.bodyFont!==D.bodyFont) tp.push(`body font ${state.bodyFont.split(',')[0].replace(/"/g,'')}`);
+  if (state.headingFont!==D.headingFont&&state.headingFont!=='inherit') tp.push(`heading font ${state.headingFont.split(',')[0].replace(/"/g,'')}`);
+  if (state.letterSpacing!==D.letterSpacing) tp.push(`letter-spacing ${state.letterSpacing.toFixed(2)}em`);
+  if (state.paraSpacing!==D.paraSpacing) tp.push(`paragraph spacing ${state.paraSpacing}px`);
+  if (tp.length) parts.push(`**Typography:** ${tp.join(', ')}.`);
+
+  const lp = [];
+  if (state.contentWidth!==D.contentWidth) lp.push(`content max-width ${state.contentWidth}px`);
+  if (state.hPadding!==D.hPadding) lp.push(`horizontal padding ${state.hPadding}px`);
+  if (state.vPadding!==D.vPadding) lp.push(`vertical padding ${state.vPadding}px`);
+  if (state.cardPadding!==D.cardPadding) lp.push(`card padding ${state.cardPadding}px`);
+  if (state.cardGap!==D.cardGap) lp.push(`card gap ${state.cardGap}px`);
+  if (state.radius!==D.radius) lp.push(`border-radius ${state.radius}px`);
+  if (state.shadowDepth!==D.shadowDepth) {
+    const n=['none','subtle','light','medium','pronounced','deep'];
+    lp.push(`${n[state.shadowDepth]} shadow`);
+  }
+  if (state.borderWidth!==D.borderWidth) lp.push(`${state.borderWidth}px borders`);
+  if (state.gridCols!==D.gridCols) lp.push(`${state.gridCols}-column grid`);
+  if (lp.length) parts.push(`**Layout:** ${lp.join(', ')}.`);
+
+  const bp = [];
+  if (state.btnRadius!==D.btnRadius) bp.push(state.btnRadius>=50?'fully rounded (pill) buttons':`button radius ${state.btnRadius}px`);
+  if (state.btnPadH!==D.btnPadH||state.btnPadV!==D.btnPadV) bp.push(`button padding ${state.btnPadV}px ${state.btnPadH}px`);
+  if (state.btnFontSize!==D.btnFontSize) bp.push(`button font ${state.btnFontSize}px`);
+  if (state.btnWeight!==D.btnWeight) bp.push(`weight ${state.btnWeight}`);
+  if (state.btnTransform!==D.btnTransform) bp.push(`text-transform: ${state.btnTransform}`);
+  if (state.btnLS!==D.btnLS) bp.push(`letter-spacing ${state.btnLS.toFixed(2)}em`);
+  if (!state.btnHoverShadow&&D.btnHoverShadow) bp.push('no hover shadow');
+  if (state.btnHoverLift!==D.btnHoverLift) bp.push(`hover lift ${state.btnHoverLift}px`);
+  if (bp.length) parts.push(`**Buttons:** ${bp.join(', ')}.`);
+
+  const cp = [];
+  if (state.accentColor!==D.accentColor) cp.push(`accent ${state.accentColor}`);
+  if (state.bgColor!==D.bgColor) cp.push(`background ${state.bgColor}`);
+  if (state.surfaceColor!==D.surfaceColor) cp.push(`surface ${state.surfaceColor}`);
+  if (state.textColor!==D.textColor) cp.push(`text ${state.textColor}`);
+  if (state.borderColor!==D.borderColor) cp.push(`border ${state.borderColor}`);
+  if (cp.length) parts.push(`**Colors:** ${cp.join(', ')}.`);
+
+  document.getElementById('promptText').textContent = parts.length === 0
+    ? 'Using default "Modern" preset. Adjust controls to generate a design prompt.'
+    : 'Update the design system with these specifications:\n\n' + parts.join('\n');
+}
+
+function copyPrompt() {
+  navigator.clipboard.writeText(document.getElementById('promptText').textContent).then(() => {
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1500);
+  });
+}
+
+updateAll();
+</script>
+</body>
+</html>

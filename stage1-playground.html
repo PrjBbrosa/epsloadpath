@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stage1 UI Playground — 布局 · 字体优化</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --ui-bg: #1a1a1e; --ui-surface: #25252a; --ui-border: #35353a;
+    --ui-text: #e0e0e0; --ui-text-dim: #888; --ui-accent: #6c8cff; --ui-accent-dim: #4a6acc;
+  }
+  body {
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+    background: var(--ui-bg); color: var(--ui-text);
+    height: 100vh; display: grid;
+    grid-template-columns: 360px 1fr; grid-template-rows: 1fr auto;
+    overflow: hidden;
+  }
+
+  /* ── Controls ── */
+  .controls {
+    grid-row: 1/3; background: var(--ui-surface); border-right: 1px solid var(--ui-border);
+    overflow-y: auto; padding: 16px;
+  }
+  .controls::-webkit-scrollbar { width: 6px; }
+  .controls::-webkit-scrollbar-thumb { background: var(--ui-border); border-radius: 3px; }
+  .controls h1 { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--ui-accent); }
+
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .preset-btn {
+    font-size: 11px; padding: 4px 10px; border: 1px solid var(--ui-border);
+    border-radius: 4px; background: transparent; color: var(--ui-text-dim);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .preset-btn:hover, .preset-btn.active {
+    border-color: var(--ui-accent); color: var(--ui-accent); background: rgba(108,140,255,0.08);
+  }
+
+  .section { margin-bottom: 12px; border: 1px solid var(--ui-border); border-radius: 6px; overflow: hidden; }
+  .section-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 12px; background: rgba(255,255,255,0.02); cursor: pointer;
+    user-select: none; font-size: 11px; font-weight: 600;
+    letter-spacing: 1px; text-transform: uppercase; color: var(--ui-text-dim);
+  }
+  .section-header .arrow { transition: transform 0.2s; font-size: 10px; }
+  .section.collapsed .section-body { display: none; }
+  .section.collapsed .arrow { transform: rotate(-90deg); }
+  .section-body { padding: 8px 12px; }
+
+  .ctrl { margin-bottom: 8px; }
+  .ctrl label {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; color: var(--ui-text-dim); margin-bottom: 3px;
+  }
+  .ctrl .val { font-family: "SF Mono", Consolas, monospace; color: var(--ui-text); font-size: 11px; }
+  .ctrl input[type="range"] {
+    width: 100%; height: 4px; -webkit-appearance: none; appearance: none;
+    background: var(--ui-border); border-radius: 2px; outline: none;
+  }
+  .ctrl input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--ui-accent); cursor: pointer;
+  }
+  .ctrl select {
+    width: 100%; padding: 4px 8px; font-size: 11px; background: var(--ui-bg);
+    color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 4px; outline: none;
+  }
+  .ctrl input[type="color"] {
+    width: 28px; height: 22px; border: 1px solid var(--ui-border); border-radius: 3px;
+    background: none; cursor: pointer; padding: 0;
+  }
+  .color-row { display: flex; align-items: center; gap: 8px; }
+  .color-row span { font-size: 11px; color: var(--ui-text-dim); }
+
+  .preview-wrapper {
+    position: relative; overflow-y: auto; padding: 24px;
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  .preview-frame { width: 100%; max-width: 1200px; border-radius: 6px; overflow: hidden; }
+  .prompt-area {
+    background: var(--ui-surface); border-top: 1px solid var(--ui-border);
+    padding: 10px 20px; display: flex; gap: 12px; align-items: flex-start;
+  }
+  .prompt-text {
+    flex: 1; font-family: "SF Mono", Consolas, monospace; font-size: 11px;
+    line-height: 1.6; color: var(--ui-text); max-height: 120px; overflow-y: auto; white-space: pre-wrap;
+  }
+  .copy-btn {
+    flex-shrink: 0; padding: 5px 12px; font-size: 11px;
+    background: var(--ui-accent); color: #fff; border: none; border-radius: 4px;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .copy-btn:hover { background: var(--ui-accent-dim); }
+</style>
+</head>
+<body>
+
+<!-- ════ CONTROLS ════ -->
+<div class="controls">
+  <h1>Stage1 Workbench Playground</h1>
+
+  <div class="presets">
+    <button class="preset-btn active" onclick="applyPreset('current')">Current</button>
+    <button class="preset-btn" onclick="applyPreset('porsche')">Porsche Eng.</button>
+    <button class="preset-btn" onclick="applyPreset('dense')">Dense</button>
+    <button class="preset-btn" onclick="applyPreset('airy')">Airy</button>
+    <button class="preset-btn" onclick="applyPreset('dark')">Dark Mode</button>
+  </div>
+
+  <!-- Hero Bar -->
+  <div class="section" id="sec-hero">
+    <div class="section-header" onclick="tog('sec-hero')"><span>Hero Bar 顶栏</span><span class="arrow">▼</span></div>
+    <div class="section-body">
+      <div class="ctrl"><label>Height <span class="val" id="v-heroH">48px</span></label>
+        <input type="range" min="36" max="72" value="48" oninput="s('heroH',+this.value)"></div>
+      <div class="ctrl"><label>Title Size <span class="val" id="v-heroTitleSize">16px</span></label>
+        <input type="range" min="12" max="24" value="16" oninput="s('heroTitleSize',+this.value)"></div>
+      <div class="ctrl"><label>Title Weight <span class="val" id="v-heroTitleWeight">700</span></label>
+        <input type="range" min="400" max="900" step="100" value="700" oninput="s('heroTitleWeight',+this.value)"></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#1a1a1a" onchange="s('heroBg',this.value)">
+        <span>Background</span></div></div>
+      <div class="ctrl"><label>Letter Spacing <span class="val" id="v-heroLS">0.04em</span></label>
+        <input type="range" min="0" max="15" value="4" oninput="s('heroLS',this.value/100)"></div>
+    </div>
+  </div>
+
+  <!-- Form Panel -->
+  <div class="section" id="sec-form">
+    <div class="section-header" onclick="tog('sec-form')"><span>Form 表单区</span><span class="arrow">▼</span></div>
+    <div class="section-body">
+      <div class="ctrl"><label>Columns <span class="val" id="v-formCols">4</span></label>
+        <input type="range" min="2" max="5" value="4" oninput="s('formCols',+this.value)"></div>
+      <div class="ctrl"><label>Card Padding <span class="val" id="v-formCardPad">18px</span></label>
+        <input type="range" min="8" max="32" value="18" oninput="s('formCardPad',+this.value)"></div>
+      <div class="ctrl"><label>Group Padding <span class="val" id="v-formGroupPad">14px</span></label>
+        <input type="range" min="6" max="24" value="14" oninput="s('formGroupPad',+this.value)"></div>
+      <div class="ctrl"><label>Group Gap <span class="val" id="v-formGap">14px</span></label>
+        <input type="range" min="4" max="28" value="14" oninput="s('formGap',+this.value)"></div>
+      <div class="ctrl"><label>Group Title Size <span class="val" id="v-groupTitleSize">14px</span></label>
+        <input type="range" min="11" max="20" value="14" oninput="s('groupTitleSize',+this.value)"></div>
+      <div class="ctrl"><label>Group Title Weight <span class="val" id="v-groupTitleWeight">700</span></label>
+        <input type="range" min="400" max="800" step="100" value="700" oninput="s('groupTitleWeight',+this.value)"></div>
+      <div class="ctrl"><label>Subgroup Title Size <span class="val" id="v-subgroupSize">12px</span></label>
+        <input type="range" min="9" max="14" value="12" oninput="s('subgroupSize',+this.value)"></div>
+      <div class="ctrl"><label>Input Label Size <span class="val" id="v-inputLabelSize">12px</span></label>
+        <input type="range" min="9" max="14" value="12" oninput="s('inputLabelSize',+this.value)"></div>
+      <div class="ctrl"><label>Input Value Size <span class="val" id="v-inputValueSize">14px</span></label>
+        <input type="range" min="12" max="20" value="14" oninput="s('inputValueSize',+this.value)"></div>
+      <div class="ctrl"><label>Input Height <span class="val" id="v-inputH">38px</span></label>
+        <input type="range" min="28" max="52" value="38" oninput="s('inputH',+this.value)"></div>
+      <div class="ctrl"><label>Input Gap <span class="val" id="v-inputGap">8px</span></label>
+        <input type="range" min="2" max="16" value="8" oninput="s('inputGap',+this.value)"></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#f7f5f2" onchange="s('formGroupBg',this.value)">
+        <span>Group Background</span></div></div>
+    </div>
+  </div>
+
+  <!-- Global Layout -->
+  <div class="section" id="sec-layout">
+    <div class="section-header" onclick="tog('sec-layout')"><span>Layout 全局布局</span><span class="arrow">▼</span></div>
+    <div class="section-body">
+      <div class="ctrl"><label>Max Width <span class="val" id="v-maxW">1440px</span></label>
+        <input type="range" min="960" max="1800" step="20" value="1440" oninput="s('maxW',+this.value)"></div>
+      <div class="ctrl"><label>Shell Padding H <span class="val" id="v-shellPadH">24px</span></label>
+        <input type="range" min="8" max="48" value="24" oninput="s('shellPadH',+this.value)"></div>
+      <div class="ctrl"><label>Section Gap <span class="val" id="v-sectionGap">16px</span></label>
+        <input type="range" min="4" max="32" value="16" oninput="s('sectionGap',+this.value)"></div>
+      <div class="ctrl"><label>Card Border <span class="val" id="v-cardBorderW">1px</span></label>
+        <input type="range" min="0" max="3" value="1" oninput="s('cardBorderW',+this.value)"></div>
+      <div class="ctrl"><label>Card Radius <span class="val" id="v-cardRadius">0px</span></label>
+        <input type="range" min="0" max="16" value="0" oninput="s('cardRadius',+this.value)"></div>
+      <div class="ctrl"><label>Shadow Depth <span class="val" id="v-shadowLv">1</span></label>
+        <input type="range" min="0" max="4" value="1" oninput="s('shadowLv',+this.value)"></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#f2f0ed" onchange="s('pageBg',this.value)">
+        <span>Page Background</span></div></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#ffffff" onchange="s('cardBg',this.value)">
+        <span>Card Background</span></div></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#d0ccc6" onchange="s('borderColor',this.value)">
+        <span>Border Color</span></div></div>
+      <div class="ctrl"><div class="color-row">
+        <input type="color" value="#cc0000" onchange="s('accentColor',this.value)">
+        <span>Accent (Porsche Red)</span></div></div>
+    </div>
+  </div>
+
+  <!-- Typography -->
+  <div class="section" id="sec-typo">
+    <div class="section-header" onclick="tog('sec-typo')"><span>Typography 字体</span><span class="arrow">▼</span></div>
+    <div class="section-body">
+      <div class="ctrl"><label>Body Font</label>
+        <select onchange="s('bodyFont',this.value)">
+          <option value='"PingFang SC","Noto Sans SC",sans-serif'>PingFang SC</option>
+          <option value='-apple-system,"Helvetica Neue",sans-serif'>System (SF Pro)</option>
+          <option value='"Inter","Noto Sans SC",sans-serif'>Inter + Noto</option>
+        </select></div>
+      <div class="ctrl"><label>Mono Font</label>
+        <select onchange="s('monoFont',this.value)">
+          <option value='"SF Mono","Fira Code","Consolas",monospace'>SF Mono</option>
+          <option value='"JetBrains Mono","Fira Code",monospace'>JetBrains Mono</option>
+          <option value='"Cascadia Code","Consolas",monospace'>Cascadia Code</option>
+        </select></div>
+      <div class="ctrl"><label>Base Text Color</label>
+        <div class="color-row">
+          <input type="color" value="#000000" onchange="s('textColor',this.value)">
+          <span>Primary text</span></div></div>
+      <div class="ctrl"><label>Dim Text Color</label>
+        <div class="color-row">
+          <input type="color" value="#888888" onchange="s('dimColor',this.value)">
+          <span>Secondary text</span></div></div>
+    </div>
+  </div>
+
+  <!-- Button -->
+  <div class="section collapsed" id="sec-btn">
+    <div class="section-header" onclick="tog('sec-btn')"><span>Button 按钮</span><span class="arrow">▼</span></div>
+    <div class="section-body">
+      <div class="ctrl"><label>Radius <span class="val" id="v-btnRadius">0px</span></label>
+        <input type="range" min="0" max="24" value="0" oninput="s('btnRadius',+this.value)"></div>
+      <div class="ctrl"><label>V Padding <span class="val" id="v-btnPadV">4px</span></label>
+        <input type="range" min="2" max="14" value="4" oninput="s('btnPadV',+this.value)"></div>
+      <div class="ctrl"><label>H Padding <span class="val" id="v-btnPadH">10px</span></label>
+        <input type="range" min="6" max="24" value="10" oninput="s('btnPadH',+this.value)"></div>
+      <div class="ctrl"><label>Font Size <span class="val" id="v-btnFontSize">12px</span></label>
+        <input type="range" min="10" max="16" value="12" oninput="s('btnFontSize',+this.value)"></div>
+      <div class="ctrl"><label>Font Weight <span class="val" id="v-btnWeight">600</span></label>
+        <input type="range" min="400" max="800" step="100" value="600" oninput="s('btnWeight',+this.value)"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ════ PREVIEW ════ -->
+<div class="preview-wrapper">
+  <div class="preview-frame" id="preview"></div>
+</div>
+
+<!-- ════ PROMPT ════ -->
+<div class="prompt-area">
+  <div class="prompt-text" id="promptText">Loading…</div>
+  <button class="copy-btn" id="copyBtn" onclick="copyPrompt()">Copy</button>
+</div>
+
+<script>
+const DEFAULTS = {
+  heroH:48, heroTitleSize:16, heroTitleWeight:700, heroBg:'#1a1a1a', heroLS:0.04,
+  formCols:4, formCardPad:18, formGroupPad:14, formGap:14,
+  groupTitleSize:14, groupTitleWeight:700, subgroupSize:12,
+  inputLabelSize:12, inputValueSize:14, inputH:38, inputGap:8, formGroupBg:'#f7f5f2',
+  maxW:1440, shellPadH:24, sectionGap:16,
+  cardBorderW:1, cardRadius:0, shadowLv:1,
+  pageBg:'#f2f0ed', cardBg:'#ffffff', borderColor:'#d0ccc6', accentColor:'#cc0000',
+  bodyFont:'"PingFang SC","Noto Sans SC",sans-serif',
+  monoFont:'"SF Mono","Fira Code","Consolas",monospace',
+  textColor:'#000000', dimColor:'#888888',
+  btnRadius:0, btnPadV:4, btnPadH:10, btnFontSize:12, btnWeight:600,
+};
+
+const PRESETS = {
+  current: { ...DEFAULTS },
+  porsche: {
+    ...DEFAULTS,
+    heroH:44, heroTitleSize:15, heroTitleWeight:700, heroLS:0.06,
+    formCols:4, formCardPad:20, formGroupPad:16, formGap:16,
+    groupTitleSize:13, groupTitleWeight:700, subgroupSize:11,
+    inputLabelSize:11, inputValueSize:13, inputH:36, inputGap:6, formGroupBg:'#faf8f5',
+    sectionGap:12, cardBorderW:1, cardRadius:0, shadowLv:0,
+    pageBg:'#f2f0ed', cardBg:'#ffffff', borderColor:'#d0ccc6', accentColor:'#cc0000',
+    btnRadius:0, btnPadV:5, btnPadH:12, btnFontSize:11, btnWeight:700,
+  },
+  dense: {
+    ...DEFAULTS,
+    heroH:38, heroTitleSize:13, heroTitleWeight:700, heroLS:0.02,
+    formCols:5, formCardPad:12, formGroupPad:10, formGap:8,
+    groupTitleSize:12, groupTitleWeight:700, subgroupSize:10,
+    inputLabelSize:10, inputValueSize:12, inputH:30, inputGap:4, formGroupBg:'#f5f3f0',
+    shellPadH:16, sectionGap:8, cardBorderW:1, cardRadius:0, shadowLv:0,
+    btnRadius:2, btnPadV:3, btnPadH:8, btnFontSize:11, btnWeight:600,
+  },
+  airy: {
+    ...DEFAULTS,
+    heroH:56, heroTitleSize:18, heroTitleWeight:600, heroLS:0.03,
+    formCols:3, formCardPad:24, formGroupPad:20, formGap:20,
+    groupTitleSize:15, groupTitleWeight:600, subgroupSize:12,
+    inputLabelSize:12, inputValueSize:15, inputH:42, inputGap:12, formGroupBg:'#faf9f7',
+    maxW:1200, shellPadH:32, sectionGap:24, cardBorderW:0, cardRadius:8, shadowLv:2,
+    pageBg:'#f5f3f0', borderColor:'#e0ddd8',
+    btnRadius:6, btnPadV:6, btnPadH:14, btnFontSize:13, btnWeight:500,
+  },
+  dark: {
+    ...DEFAULTS,
+    heroBg:'#0d0d0d',
+    formGroupBg:'#1e1e22',
+    pageBg:'#141416', cardBg:'#1e1e22', borderColor:'#333336', accentColor:'#ff3333',
+    textColor:'#e0e0e0', dimColor:'#777777',
+    cardBorderW:1, cardRadius:0, shadowLv:0,
+  },
+};
+
+const state = { ...DEFAULTS };
+
+function s(key, val) {
+  state[key] = val;
+  const el = document.getElementById('v-'+key);
+  if (el) {
+    if (key==='heroLS') el.textContent = Number(val).toFixed(2)+'em';
+    else if (typeof val==='number') el.textContent = val+'px';
+    else el.textContent = val;
+  }
+  document.querySelectorAll('.preset-btn').forEach(b=>b.classList.remove('active'));
+  updateAll();
+}
+
+function applyPreset(name) {
+  Object.assign(state, PRESETS[name]);
+  document.querySelectorAll('.preset-btn').forEach(b=>
+    b.classList.toggle('active', b.textContent.toLowerCase().replace(/[\s.]/g,'') === name.replace(/[\s.]/g,'')));
+  syncControls(); updateAll();
+}
+
+function syncControls() {
+  for (const key of Object.keys(state)) {
+    const el = document.getElementById('v-'+key);
+    if (el) {
+      const v = state[key];
+      if (key==='heroLS') el.textContent = Number(v).toFixed(2)+'em';
+      else if (typeof v==='number') el.textContent = v+'px';
+    }
+  }
+  document.querySelectorAll('input[type="range"]').forEach(inp => {
+    const m = inp.getAttribute('oninput'); if (!m) return;
+    const km = m.match(/s\('(\w+)'/); if (!km) return;
+    if (state[km[1]]===undefined) return;
+    inp.value = m.includes('/100') ? state[km[1]]*100 : state[km[1]];
+  });
+  document.querySelectorAll('select').forEach(sel => {
+    const m = sel.getAttribute('onchange'); if (!m) return;
+    const km = m.match(/s\('(\w+)'/); if (!km) return;
+    sel.value = state[km[1]];
+  });
+  document.querySelectorAll('input[type="color"]').forEach(inp => {
+    const m = inp.getAttribute('onchange'); if (!m) return;
+    const km = m.match(/s\('(\w+)'/); if (!km) return;
+    inp.value = state[km[1]];
+  });
+}
+
+function tog(id) { document.getElementById(id).classList.toggle('collapsed'); }
+
+function shadow(lv) {
+  if (!lv) return 'none';
+  return ['0 1px 2px rgba(0,0,0,0.04)','0 2px 6px rgba(0,0,0,0.06)','0 4px 12px rgba(0,0,0,0.08)','0 8px 20px rgba(0,0,0,0.1)'][Math.min(lv,4)-1];
+}
+
+function updateAll() { renderPreview(); updatePrompt(); }
+
+function renderPreview() {
+  const S = state;
+  const brd = S.cardBorderW ? `${S.cardBorderW}px solid ${S.borderColor}` : 'none';
+  const heroText = S.heroBg < '#888888' ? '#fff' : '#000';
+  const chipBg = S.heroBg < '#888888' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+  const chipCol = S.heroBg < '#888888' ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.5)';
+
+  // mock input field
+  const mockInput = (label, value) => `
+    <div style="margin-bottom:${S.inputGap}px;">
+      <div style="font-size:${S.inputLabelSize}px;color:${S.dimColor};margin-bottom:2px;">${label}</div>
+      <div style="
+        height:${S.inputH}px;display:flex;align-items:center;justify-content:space-between;
+        padding:0 10px;border:${brd || '1px solid '+S.borderColor};border-radius:${S.cardRadius}px;
+        background:${S.cardBg};font-family:${S.monoFont};font-size:${S.inputValueSize}px;color:${S.textColor};
+      "><span>${value}</span><span style="color:${S.dimColor};font-size:10px;">▲▼</span></div>
+    </div>`;
+
+  // mock select
+  const mockSelect = (label, value) => `
+    <div style="margin-bottom:${S.inputGap}px;">
+      <div style="font-size:${S.inputLabelSize}px;color:${S.dimColor};margin-bottom:2px;">${label}</div>
+      <div style="
+        height:${S.inputH}px;display:flex;align-items:center;justify-content:space-between;
+        padding:0 10px;border:${brd || '1px solid '+S.borderColor};border-radius:${S.cardRadius}px;
+        background:${S.cardBg};font-size:${S.inputValueSize}px;color:${S.textColor};
+      "><span>${value}</span><span style="color:${S.dimColor};font-size:10px;">▼</span></div>
+    </div>`;
+
+  const wormFields = [
+    ['torque_input_Nm','10'],['worm_pitch_diameter_mm','20'],['wheel_pitch_diameter_mm','100'],
+    ['lead_angle_deg','15'],['normal_pressure_angle_deg','20'],['mesh_efficiency','0.8'],
+    ['friction_coefficient','0.1'],['worm_mesh_position_x_mm','50'],['wheel_mesh_position_x_mm','10'],
+  ];
+
+  const helicalFields = [
+    ['torque_input_Nm','0'],['pinion_pitch_diameter_mm','50'],['helix_angle_deg','20'],
+    ['transverse_pressure_angle_deg','25'],['mesh_efficiency','0.9'],['mesh_position_x_mm','90'],
+  ];
+
+  document.getElementById('preview').innerHTML = `
+    <div style="
+      max-width:${S.maxW}px;margin:0 auto;padding:32px ${S.shellPadH}px 56px;
+      background:${S.pageBg};font-family:${S.bodyFont};color:${S.textColor};min-height:600px;
+    ">
+      <!-- Hero Bar -->
+      <div style="
+        display:flex;align-items:center;justify-content:space-between;
+        padding:0 18px;height:${S.heroH}px;margin-bottom:${S.sectionGap}px;
+        background:${S.heroBg};border:${brd};
+      ">
+        <div style="font-size:${S.heroTitleSize}px;font-weight:${S.heroTitleWeight};color:${heroText};letter-spacing:${S.heroLS}em;">
+          EPS Stage1 工作台
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div style="padding:${S.btnPadV}px ${S.btnPadH}px;border-radius:${S.btnRadius}px;background:${chipBg};color:${chipCol};font-size:${S.btnFontSize}px;font-weight:${S.btnWeight};">示例参数</div>
+          <div style="padding:${S.btnPadV}px ${S.btnPadH}px;border-radius:${S.btnRadius}px;background:#d4870f;color:#fff;font-size:${S.btnFontSize}px;font-weight:${S.btnWeight};">恢复示例参数</div>
+          <div style="padding:${S.btnPadV}px ${S.btnPadH}px;border-radius:${S.btnRadius}px;border:1px solid ${chipCol};color:${chipCol};font-size:${S.btnFontSize}px;font-weight:${S.btnWeight};">重新计算</div>
+        </div>
+      </div>
+
+      <!-- Form Panel -->
+      <div style="
+        background:${S.cardBg};padding:${S.formCardPad}px;border:${brd};
+        border-radius:${S.cardRadius}px;box-shadow:${shadow(S.shadowLv)};
+        margin-bottom:${S.sectionGap}px;
+      ">
+        <div style="display:grid;grid-template-columns:repeat(${S.formCols},minmax(0,1fr));gap:${S.formGap}px;">
+
+          <!-- Worm Mesh -->
+          <div style="padding:${S.formGroupPad}px;border-radius:${S.cardRadius}px;background:${S.formGroupBg};">
+            <div style="font-size:${S.groupTitleSize}px;font-weight:${S.groupTitleWeight};margin-bottom:10px;color:${S.textColor};">蜗杆蜗轮啮合</div>
+            ${wormFields.map(([l,v])=>mockInput(l,v)).join('')}
+          </div>
+
+          <!-- Helical Mesh -->
+          <div style="padding:${S.formGroupPad}px;border-radius:${S.cardRadius}px;background:${S.formGroupBg};">
+            <div style="font-size:${S.groupTitleSize}px;font-weight:${S.groupTitleWeight};margin-bottom:10px;color:${S.textColor};">斜齿轮齿条啮合</div>
+            ${helicalFields.map(([l,v])=>mockInput(l,v)).join('')}
+          </div>
+
+          <!-- Worm Support -->
+          <div style="padding:${S.formGroupPad}px;border-radius:${S.cardRadius}px;background:${S.formGroupBg};">
+            <div style="font-size:${S.groupTitleSize}px;font-weight:${S.groupTitleWeight};margin-bottom:10px;color:${S.textColor};">蜗杆轴支承</div>
+            <div style="font-size:${S.subgroupSize}px;letter-spacing:0.08em;text-transform:uppercase;color:${S.dimColor};margin:8px 0 6px;">LEFT BEARING</div>
+            ${mockInput('name','worm_left')}
+            ${mockInput('position_x_mm','0')}
+            <div style="font-size:${S.subgroupSize}px;letter-spacing:0.08em;text-transform:uppercase;color:${S.dimColor};margin:8px 0 6px;">RIGHT BEARING</div>
+            ${mockInput('name','worm_right')}
+            ${mockInput('position_x_mm','100')}
+            <div style="font-size:${S.subgroupSize}px;letter-spacing:0.08em;text-transform:uppercase;color:${S.dimColor};margin:8px 0 6px;">ARRANGEMENT</div>
+            ${mockSelect('arrangement','locating_floating_rl')}
+          </div>
+
+          <!-- Wheel Support -->
+          <div style="padding:${S.formGroupPad}px;border-radius:${S.cardRadius}px;background:${S.formGroupBg};">
+            <div style="font-size:${S.groupTitleSize}px;font-weight:${S.groupTitleWeight};margin-bottom:10px;color:${S.textColor};">蜗轮轴支承</div>
+            <div style="font-size:${S.subgroupSize}px;letter-spacing:0.08em;text-transform:uppercase;color:${S.dimColor};margin:8px 0 6px;">LEFT BEARING</div>
+            ${mockInput('name','wheel_left')}
+            ${mockInput('position_x_mm','30')}
+            <div style="font-size:${S.subgroupSize}px;letter-spacing:0.08em;text-transform:uppercase;color:${S.dimColor};margin:8px 0 6px;">RIGHT BEARING</div>
+            ${mockInput('name','wheel_right')}
+            ${mockInput('position_x_mm','120')}
+            <div style="font-size:${S.subgroupSize}px;letter-spacing:0.08em;text-transform:uppercase;color:${S.dimColor};margin:8px 0 6px;">ARRANGEMENT</div>
+            ${mockSelect('arrangement','locating_floating_lr')}
+          </div>
+        </div>
+      </div>
+
+      <!-- Topology placeholder -->
+      <div style="
+        background:${S.pageBg};border:${brd};padding:24px;
+        border-radius:${S.cardRadius}px;text-align:center;min-height:180px;
+        display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+      ">
+        <div style="display:flex;gap:32px;align-items:center;">
+          <div style="text-align:center;">
+            <div style="font-size:10px;color:${S.dimColor};letter-spacing:1px;">BRG·L</div>
+            <div style="width:24px;height:24px;border-radius:50%;border:2px solid ${S.accentColor};margin:4px auto;display:flex;align-items:center;justify-content:center;">
+              <div style="width:8px;height:8px;border-radius:50%;border:1.5px solid ${S.accentColor};"></div>
+            </div>
+            <div style="font-size:7px;color:${S.accentColor};letter-spacing:1px;font-weight:700;">FIX</div>
+          </div>
+
+          <div style="width:140px;padding:12px;border:${brd};background:${S.cardBg};text-align:center;">
+            <div style="font-size:${S.groupTitleSize}px;font-weight:700;color:${S.textColor};">蜗杆轴</div>
+            <div style="font-size:9px;letter-spacing:2px;color:${S.dimColor};margin-top:2px;">WORM SHAFT</div>
+          </div>
+
+          <div style="text-align:center;">
+            <div style="font-size:10px;color:${S.dimColor};letter-spacing:1px;">BRG·R</div>
+            <div style="width:24px;height:24px;border-radius:50%;border:2px solid #999;margin:4px auto;display:flex;align-items:center;justify-content:center;">
+              <div style="width:8px;height:8px;border-radius:50%;border:1.5px solid #999;"></div>
+            </div>
+            <div style="font-size:7px;color:#999;letter-spacing:1px;font-weight:700;">FLT</div>
+          </div>
+        </div>
+
+        <div style="border-left:1px dashed ${S.accentColor};opacity:0.3;height:24px;"></div>
+
+        <div style="font-size:10px;letter-spacing:2px;color:${S.dimColor};">
+          ─── <span style="font-family:${S.monoFont};font-size:11px;">WG</span> ── 蜗轮啮合 ───
+        </div>
+      </div>
+    </div>`;
+
+  document.querySelector('.preview-wrapper').style.background = S.pageBg;
+}
+
+function updatePrompt() {
+  const D = DEFAULTS, parts = [];
+  const css = [];
+
+  // Hero
+  const hp = [];
+  if (state.heroH!==D.heroH) hp.push(`height ${state.heroH}px`);
+  if (state.heroTitleSize!==D.heroTitleSize) hp.push(`title ${state.heroTitleSize}px`);
+  if (state.heroTitleWeight!==D.heroTitleWeight) hp.push(`weight ${state.heroTitleWeight}`);
+  if (state.heroBg!==D.heroBg) hp.push(`bg ${state.heroBg}`);
+  if (state.heroLS!==D.heroLS) hp.push(`letter-spacing ${state.heroLS.toFixed(2)}em`);
+  if (hp.length) parts.push(`**Hero Bar:** ${hp.join(', ')}`);
+
+  // Form
+  const fp = [];
+  if (state.formCols!==D.formCols) fp.push(`${state.formCols} columns`);
+  if (state.formCardPad!==D.formCardPad) fp.push(`card padding ${state.formCardPad}px`);
+  if (state.formGroupPad!==D.formGroupPad) fp.push(`group padding ${state.formGroupPad}px`);
+  if (state.formGap!==D.formGap) fp.push(`gap ${state.formGap}px`);
+  if (state.groupTitleSize!==D.groupTitleSize) fp.push(`group title ${state.groupTitleSize}px`);
+  if (state.groupTitleWeight!==D.groupTitleWeight) fp.push(`title weight ${state.groupTitleWeight}`);
+  if (state.subgroupSize!==D.subgroupSize) fp.push(`subgroup label ${state.subgroupSize}px`);
+  if (state.inputLabelSize!==D.inputLabelSize) fp.push(`input label ${state.inputLabelSize}px`);
+  if (state.inputValueSize!==D.inputValueSize) fp.push(`input value ${state.inputValueSize}px`);
+  if (state.inputH!==D.inputH) fp.push(`input height ${state.inputH}px`);
+  if (state.inputGap!==D.inputGap) fp.push(`input gap ${state.inputGap}px`);
+  if (state.formGroupBg!==D.formGroupBg) fp.push(`group bg ${state.formGroupBg}`);
+  if (fp.length) parts.push(`**Form Panel:** ${fp.join(', ')}`);
+
+  // Layout
+  const lp = [];
+  if (state.maxW!==D.maxW) lp.push(`max-width ${state.maxW}px`);
+  if (state.shellPadH!==D.shellPadH) lp.push(`shell padding ${state.shellPadH}px`);
+  if (state.sectionGap!==D.sectionGap) lp.push(`section gap ${state.sectionGap}px`);
+  if (state.cardBorderW!==D.cardBorderW) lp.push(`border ${state.cardBorderW}px`);
+  if (state.cardRadius!==D.cardRadius) lp.push(`radius ${state.cardRadius}px`);
+  if (state.shadowLv!==D.shadowLv) {
+    const n=['none','minimal','light','medium','strong'];
+    lp.push(`${n[state.shadowLv]} shadow`);
+  }
+  if (state.pageBg!==D.pageBg) lp.push(`page bg ${state.pageBg}`);
+  if (state.cardBg!==D.cardBg) lp.push(`card bg ${state.cardBg}`);
+  if (state.borderColor!==D.borderColor) lp.push(`border color ${state.borderColor}`);
+  if (state.accentColor!==D.accentColor) lp.push(`accent ${state.accentColor}`);
+  if (lp.length) parts.push(`**Layout:** ${lp.join(', ')}`);
+
+  // Typography
+  const tp = [];
+  if (state.bodyFont!==D.bodyFont) tp.push(`body font ${state.bodyFont.split(',')[0].replace(/"/g,'')}`);
+  if (state.monoFont!==D.monoFont) tp.push(`mono font ${state.monoFont.split(',')[0].replace(/"/g,'')}`);
+  if (state.textColor!==D.textColor) tp.push(`text ${state.textColor}`);
+  if (state.dimColor!==D.dimColor) tp.push(`dim ${state.dimColor}`);
+  if (tp.length) parts.push(`**Typography:** ${tp.join(', ')}`);
+
+  // Buttons
+  const bp = [];
+  if (state.btnRadius!==D.btnRadius) bp.push(`radius ${state.btnRadius}px`);
+  if (state.btnPadV!==D.btnPadV||state.btnPadH!==D.btnPadH) bp.push(`padding ${state.btnPadV}px ${state.btnPadH}px`);
+  if (state.btnFontSize!==D.btnFontSize) bp.push(`font ${state.btnFontSize}px`);
+  if (state.btnWeight!==D.btnWeight) bp.push(`weight ${state.btnWeight}`);
+  if (bp.length) parts.push(`**Buttons:** ${bp.join(', ')}`);
+
+  // Generate CSS diff
+  if (parts.length) {
+    const cssParts = ['\n\n--- APP_CSS changes ---'];
+    if (state.pageBg!==D.pageBg) cssParts.push(`body { background: ${state.pageBg}; }`);
+    if (state.bodyFont!==D.bodyFont) cssParts.push(`body { font-family: ${state.bodyFont}; }`);
+    if (state.heroH!==D.heroH||state.heroBg!==D.heroBg) cssParts.push(`.hero-bar { ${state.heroH!==D.heroH?'padding: '+(state.heroH-36)/2+'px 18px; ':' '}${state.heroBg!==D.heroBg?'background: '+state.heroBg+';':''} }`);
+    if (state.heroTitleSize!==D.heroTitleSize||state.heroTitleWeight!==D.heroTitleWeight||state.heroLS!==D.heroLS)
+      cssParts.push(`.hero-bar-title { font-size: ${state.heroTitleSize}px; font-weight: ${state.heroTitleWeight}; letter-spacing: ${state.heroLS.toFixed(2)}em; }`);
+    if (state.formCardPad!==D.formCardPad) cssParts.push(`.form-card { padding: ${state.formCardPad}px; }`);
+    if (state.formGap!==D.formGap||state.formCols!==D.formCols)
+      cssParts.push(`.form-horizontal { grid-template-columns: repeat(${state.formCols}, minmax(0, 1fr)); gap: ${state.formGap}px; }`);
+    if (state.formGroupPad!==D.formGroupPad||state.formGroupBg!==D.formGroupBg)
+      cssParts.push(`.form-group { padding: ${state.formGroupPad}px; background: ${state.formGroupBg}; }`);
+    if (state.groupTitleSize!==D.groupTitleSize||state.groupTitleWeight!==D.groupTitleWeight)
+      cssParts.push(`.group-title { font-size: ${state.groupTitleSize}px; font-weight: ${state.groupTitleWeight}; }`);
+    if (state.subgroupSize!==D.subgroupSize) cssParts.push(`.subgroup-title { font-size: ${state.subgroupSize}px; }`);
+    if (state.cardRadius!==D.cardRadius)
+      cssParts.push(`.module-card, .detail-card, .form-card { border-radius: ${state.cardRadius}px; }`);
+    if (state.cardBg!==D.cardBg)
+      cssParts.push(`.module-card, .detail-card, .form-card { background: ${state.cardBg}; }`);
+    if (state.borderColor!==D.borderColor)
+      cssParts.push(`/* border-color: ${state.borderColor} — update all #d0ccc6 references */`);
+    if (state.accentColor!==D.accentColor)
+      cssParts.push(`/* accent: ${state.accentColor} — update all #cc0000 references */`);
+    if (cssParts.length > 1) parts.push(cssParts.join('\n'));
+  }
+
+  document.getElementById('promptText').textContent = parts.length === 0
+    ? 'Using current Stage1 defaults. Adjust controls to generate design changes.'
+    : 'Apply these Stage1 workbench design changes:\n\n' + parts.join('\n');
+}
+
+function copyPrompt() {
+  navigator.clipboard.writeText(document.getElementById('promptText').textContent).then(() => {
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1500);
+  });
+}
+
+updateAll();
+</script>
+</body>
+</html>

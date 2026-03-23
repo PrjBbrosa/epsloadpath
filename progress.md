@@ -1,0 +1,44 @@
+# 拓扑图评审过程日志
+
+## 2026-03-23
+- 初始化评审任务，加载 `using-superpowers`、`systematic-debugging`、`planning-with-files`、`task-summary-report` 技能。
+- 创建 `task_plan.md`、`findings.md`、`progress.md` 持久化文件。
+- 开始检查最近拓扑图相关提交、代码入口和项目状态。
+- 确认最近拓扑图相关提交集中在 `5d61969`、`ba5fa50`、`e6233b1`、`2cbb908`，多次围绕 JS 事件绑定回补。
+- 运行 `pytest tests/ui/test_topology.py tests/ui/test_block_popup.py tests/ui/test_detail_drawer.py tests/ui/test_watch_panel.py -q`，16 个相关测试通过；运行 `pytest -q`，全量 105 个测试通过。
+- 启动 `PYTHONPATH=src python3 -m epsloadpath.ui.app`，服务可启动，但本地抓取受工具会话隔离限制，未能直接在另一会话访问其 `localhost`。
+- 代码与运行检查确认：`_on_block_dblclick()` 未实现、Watch Panel 相关 Pin/Unpin 没有任何事件绑定、拓扑 block 值存在单位语义错误。
+- 通过对比 `calculate_stage1_assembly()` 与 `build_stage1_workbench_view()`，确认 block 详情依赖 `build_stage1_graph()` 的硬编码输入，已和表单修改后的真实求解结果产生偏差。
+- 生成正式评审报告 `docs/reports/2026-03-23-topology-review-logic-audit.md`。
+- 更新 `docs/reports/_agent-memory.md`，补充 UI 交互测试和展示真相源相关长期经验。
+- 基于评审结论，新增修复 spec：`docs/superpowers/specs/2026-03-23-topology-remediation-design.md`。
+- 新增实施计划：`docs/superpowers/plans/2026-03-23-topology-remediation.md`。
+- 进入修复阶段，范围明确收敛到 topology truth source、popup、drawer、watch 主链路。
+- 按 TDD 先补测试：新增 `tests/ui/test_topology_interaction.py`、`tests/ui/test_app_logic.py`，并扩展 `tests/ui/test_viewmodels.py`、`tests/ui/test_topology.py`、`tests/ui/test_watch_panel.py`，锁定 truth source、watch 刷新、popup/drawer 选择态、同 block toggle、watch label 唯一性等行为。
+- 新增 `src/epsloadpath/ui/topology_interaction.py`，集中承接当前 `Stage1Input` + `Stage1Result` 到 topology block 值、popup、drawer、watch 快照的纯映射，不再让 UI 走默认 graph 二次计算。
+- 改造 `src/epsloadpath/ui/viewmodels.py`，让 `build_stage1_workbench_view()` 直接消费当前结果快照和静态输入快照，修掉 block details 与真实求解结果脱节的问题。
+- 重构 `src/epsloadpath/ui/app.py` 的页面状态：`WorkbenchState` 现在显式持有 `input_data`、`selection`、`watch_state`，并通过 `handle_topology_event()`、`pin_watch_item()`、`unpin_watch_item()` 等 helper 统一管理 popup / drawer / watch 主链路。
+- popup、drawer、watch panel 全部切回 NiceGUI 原生组件渲染；拓扑本体保留静态 HTML，业务交互不再依赖 `data-watch` / `data-unpin` 之类的字符串按钮协议。
+- 修复两个实现中途发现的真实交互回归：
+  - `.topology-container` 的 background click 不再误伤 `.topology-popup`，避免 popup 内点击被错误当作空白区关闭。
+  - drawer 内轴支承反力的 watch label 现在包含 `left_reaction/right_reaction` 前缀，避免左右同名字段被错误去重。
+- 静态代码复核又发现一个 NiceGUI 运行时契约问题：`ui.tab()` 必须创建在 `ui.tabs()` 上下文内。已将 drawer tabs 改为标准上下文写法，避免 tab 仅出现在 DOM 中但不被 `q-tabs` 正确管理。
+- 验证完成：
+  - `pytest tests/ui/test_topology_interaction.py tests/ui/test_app_logic.py tests/ui/test_watch_panel.py -q` → passed
+  - `pytest tests/ui/test_viewmodels.py tests/ui/test_topology.py tests/ui/test_topology_interaction.py tests/ui/test_watch_panel.py tests/ui/test_app_logic.py tests/ui/test_app_smoke.py -q` → passed
+  - `pytest tests/ui -q` → `41 passed`
+  - `pytest -q` → `121 passed`
+  - `PYTHONPATH=src python3 -m epsloadpath.ui.app` → 服务启动成功，输出 `NiceGUI ready to go on http://127.0.0.1:8080`
+- 已安排独立 agent 对本轮 remediation 实现做二次 review，并改为输出仓库内 review 报告，便于回收结论。
+- 按 TDD 先补回归测试：新增 `tests/ui/test_topology_interaction.py`、`tests/ui/test_app_logic.py`，并扩充 `tests/ui/test_viewmodels.py`、`tests/ui/test_topology.py`、`tests/ui/test_watch_panel.py`。
+- 新增 `src/epsloadpath/ui/topology_interaction.py`，集中实现当前 `Stage1Input + Stage1Result` 到 `BlockResult`、topology 值、popup model、drawer model、selection reducer 的纯映射。
+- 改造 `src/epsloadpath/ui/viewmodels.py`，block details 不再调用默认 graph 重新计算，而是消费当前输入快照和当前结果快照。
+- 改造 `src/epsloadpath/ui/app.py`，引入显式 `WorkbenchState.input_data / selection / watch_state`，并把 popup、drawer、watch panel 改为 NiceGUI 原生状态驱动渲染。
+- `topology.py` 的桥接保持只发 `click / dblclick / background` 三类事件，并按 block 级 timer 区分单双击；同时补上同一 block 再次点击/双击的 toggle 收起语义。
+- 验证通过：
+  - `pytest tests/ui/test_topology_interaction.py tests/ui/test_app_logic.py tests/ui/test_watch_panel.py -q`
+  - `pytest tests/ui/test_viewmodels.py tests/ui/test_topology.py tests/ui/test_topology_interaction.py tests/ui/test_watch_panel.py tests/ui/test_app_logic.py tests/ui/test_app_smoke.py -q`
+  - `pytest tests/ui -q` -> `41 passed`
+  - `pytest -q` -> `121 passed`
+  - `PYTHONPATH=src python3 -m epsloadpath.ui.app` -> NiceGUI 启动成功，监听 `http://127.0.0.1:8080`
+- 独立 agent review 已完成，未提出新的阻塞级问题；额外确认并收口了 popup background close 保护、drawer watch label 唯一性、NiceGUI tabs 上下文契约这 3 个实现细节。

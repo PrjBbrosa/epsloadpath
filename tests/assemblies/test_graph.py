@@ -1,0 +1,123 @@
+"""DAG 拓扑管理和执行器测试。"""
+
+from typing import Any
+
+import pytest
+
+from epsloadpath.core.block import BlockBase, BlockMeta, BlockResult
+from epsloadpath.core.ports import Port, PortDirection, PhysicalQuantity
+from epsloadpath.assemblies.graph import AssemblyGraph, Connection
+
+
+# ---------------------------------------------------------------------------
+# 测试用 Block
+# ---------------------------------------------------------------------------
+
+class DoubleBlock(BlockBase):
+    """输入翻倍。"""
+
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="double", version="0.1", description="翻倍")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [
+            Port(name="value_in", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
+            Port(name="value_out", direction=PortDirection.OUT, quantity=PhysicalQuantity.SCALAR),
+        ]
+
+    def calculate(self, inputs: dict[str, Any]) -> BlockResult:
+        return BlockResult(outputs={"value_out": inputs["value_in"] * 2})
+
+
+class SumListBlock(BlockBase):
+    """对列表输入求和。"""
+
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="sum_list", version="0.1", description="列表求和")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [
+            Port(name="values_in", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
+            Port(name="total_out", direction=PortDirection.OUT, quantity=PhysicalQuantity.SCALAR),
+        ]
+
+    def calculate(self, inputs: dict[str, Any]) -> BlockResult:
+        return BlockResult(outputs={"total_out": sum(inputs["values_in"])})
+
+
+# ---------------------------------------------------------------------------
+# 测试
+# ---------------------------------------------------------------------------
+
+def test_graph_linear_chain():
+    """A→B→C 线性链，每步翻倍：5→10→20。"""
+    graph = AssemblyGraph()
+    graph.add_block("A", DoubleBlock())
+    graph.add_block("B", DoubleBlock())
+    graph.add_block("C", DoubleBlock())
+
+    graph.add_connection(Connection(from_block="A", from_port="value_out", to_block="B", to_port="value_in"))
+    graph.add_connection(Connection(from_block="B", from_port="value_out", to_block="C", to_port="value_in"))
+
+    graph.set_input("A", "value_in", 5)
+
+    results = graph.execute()
+
+    assert results["A"].outputs["value_out"] == 10
+    assert results["B"].outputs["value_out"] == 20
+    assert results["C"].outputs["value_out"] == 40
+
+
+def test_graph_detects_cycle():
+    """A→B→A 环路应抛出 ValueError。"""
+    graph = AssemblyGraph()
+    graph.add_block("A", DoubleBlock())
+    graph.add_block("B", DoubleBlock())
+
+    graph.add_connection(Connection(from_block="A", from_port="value_out", to_block="B", to_port="value_in"))
+    graph.add_connection(Connection(from_block="B", from_port="value_out", to_block="A", to_port="value_in"))
+
+    with pytest.raises(ValueError, match="环"):
+        graph.execute()
+
+
+def test_graph_merge_as_list():
+    """两个 block 的输出通过 merge_as_list 合并到同一端口。"""
+    graph = AssemblyGraph()
+    graph.add_block("A", DoubleBlock())
+    graph.add_block("B", DoubleBlock())
+    graph.add_block("S", SumListBlock())
+
+    graph.set_input("A", "value_in", 3)
+    graph.set_input("B", "value_in", 7)
+
+    graph.add_connection(Connection(
+        from_block="A", from_port="value_out",
+        to_block="S", to_port="values_in",
+        merge_as_list=True,
+    ))
+    graph.add_connection(Connection(
+        from_block="B", from_port="value_out",
+        to_block="S", to_port="values_in",
+        merge_as_list=True,
+    ))
+
+    results = graph.execute()
+
+    # A 输出 6，B 输出 14，合并列表求和 = 20
+    assert results["S"].outputs["total_out"] == 20
+
+
+def test_graph_static_input():
+    """仅有静态输入、无上游连接的 block 应正常工作。"""
+    graph = AssemblyGraph()
+    graph.add_block("solo", DoubleBlock())
+    graph.set_input("solo", "value_in", 42)
+
+    results = graph.execute()
+
+    assert results["solo"].outputs["value_out"] == 84

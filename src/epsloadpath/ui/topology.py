@@ -1,0 +1,406 @@
+"""交互式双小齿轮 EPS 拓扑图 HTML 生成模块。
+
+基于 Porsche Engineering 风格，生成 Stage1 工作台使用的固定布局 HTML。
+当前视图在 UI 语义层表达双小齿轮 EPS：
+
+- 左侧: 输入小齿轮路径
+- 右侧: 电机助力路径
+- 底部: 齿条、拉杆、预紧衬套
+
+底层计算链仍沿用现有 Stage1 block id。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# ---------------------------------------------------------------------------
+# 布局常量
+# ---------------------------------------------------------------------------
+_WIDTH = 960
+_HEIGHT = 800
+
+# ---------------------------------------------------------------------------
+# Porsche Engineering 风格颜色
+# ---------------------------------------------------------------------------
+_BG = "#f2f0ed"
+_CARD_BG = "#ffffff"
+_BORDER = "#d0ccc6"
+_ACCENT = "#cc0000"
+_TEXT_PRIMARY = "#000"
+_TEXT_SECONDARY = "#888"
+_TEXT_TERTIARY = "#aaa"
+_BRG_FIX = "#cc0000"
+_BRG_FLT = "#999"
+_ZONE_LABEL = "#b8b4ad"
+
+
+def _format_value(v: float) -> str:
+    """格式化数值，保留合理精度。"""
+    if abs(v) >= 100:
+        return f"{v:.1f}"
+    if abs(v) >= 10:
+        return f"{v:.2f}"
+    return f"{v:.2f}"
+
+
+def _split_metric_unit(key: str) -> tuple[str, str]:
+    """把 `metric_unit` 形式的 key 拆成显示标签和单位。"""
+    if "_" not in key:
+        return key.upper(), ""
+    metric, unit = key.rsplit("_", 1)
+    return metric.upper(), unit
+
+
+def _render_card(
+    node_id: str,
+    label_cn: str,
+    label_en: str,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    *,
+    block_id: str | None = None,
+    values: dict[str, float] | None = None,
+    vertical: bool = False,
+) -> str:
+    """生成拓扑矩形卡片。
+
+    所有可见节点都输出 `data-node`。
+    只有真实交互节点才输出 `data-block`，供 JS 绑定点击事件。
+    """
+    attrs = [f'data-node="{node_id}"']
+    if block_id is not None:
+        attrs.append(f'data-block="{block_id}"')
+    cursor = "pointer" if block_id is not None else "default"
+    parts: list[str] = [
+        f'<div {" ".join(attrs)} '
+        f'style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:{h}px;'
+        f"background:{_CARD_BG};border:1px solid {_BORDER};border-radius:0;"
+        f"box-shadow:0 1px 2px rgba(0,0,0,0.04);cursor:{cursor};"
+        f'display:flex;flex-direction:column;align-items:center;justify-content:center;'
+        f'overflow:hidden;">'
+    ]
+
+    if vertical:
+        parts.append(
+            f'<div style="font-size:14px;font-weight:700;color:{_TEXT_PRIMARY};'
+            f'font-family:PingFang SC,Microsoft YaHei,sans-serif;'
+            f'writing-mode:vertical-rl;text-orientation:mixed;line-height:1.05;">{label_cn}</div>'
+        )
+    else:
+        parts.append(
+            f'<div style="font-size:14px;font-weight:700;color:{_TEXT_PRIMARY};'
+            f'font-family:PingFang SC,Microsoft YaHei,sans-serif;text-align:center;">{label_cn}</div>'
+        )
+        if label_en:
+            parts.append(
+                f'<div style="font-size:10px;font-weight:400;color:{_TEXT_SECONDARY};'
+                f'text-transform:uppercase;letter-spacing:1.2px;">{label_en}</div>'
+            )
+
+    if values:
+        for key, val in values.items():
+            metric_label, unit = _split_metric_unit(key)
+            parts.append(
+                f'<div style="margin-top:4px;text-align:center;'
+                f'background:rgba(242,240,237,0.95);padding:2px 6px;min-width:48px;">'
+                f'<div style="font-size:8px;letter-spacing:1px;color:{_TEXT_TERTIARY};'
+                f'font-weight:600;text-transform:uppercase;">{metric_label}</div>'
+                f'<span style="font-family:monospace;font-size:13px;color:{_ACCENT};'
+                f'font-weight:600;">{_format_value(val)}</span>'
+                f'<span style="font-size:9px;color:{_TEXT_TERTIARY};margin-left:2px;">'
+                f"{unit}</span></div>"
+            )
+
+    parts.append("</div>")
+    return "\n".join(parts)
+
+
+def _render_bearing(
+    node_id: str,
+    label: str,
+    x: int,
+    y: int,
+    *,
+    fix: bool,
+    block_id: str | None = None,
+) -> str:
+    """生成轴承小圈符号。
+
+    FIX/FLT 通过颜色和标签区分，保持旧版拓扑的工程图风格。
+    """
+    attrs = [f'data-node="{node_id}"']
+    if block_id is not None:
+        attrs.append(f'data-block="{block_id}"')
+    cursor = "pointer" if block_id is not None else "default"
+    border_color = _BRG_FIX if fix else _BRG_FLT
+    tag = "FIX" if fix else "FLT"
+    return (
+        f'<div {" ".join(attrs)} '
+        f'style="position:absolute;left:{x}px;top:{y}px;width:48px;height:48px;'
+        f'cursor:{cursor};display:flex;align-items:center;justify-content:center;">'
+        f'<div style="width:24px;height:24px;border-radius:50%;'
+        f'border:1.5px solid {border_color};display:flex;align-items:center;justify-content:center;">'
+        f'<div style="width:9px;height:9px;border-radius:50%;border:1.5px solid {border_color};"></div>'
+        f"</div>"
+        f'<div style="position:absolute;top:-15px;left:50%;transform:translateX(-50%);'
+        f'font-size:8px;color:{_TEXT_TERTIARY};font-weight:400;letter-spacing:1px;">{label}</div>'
+        f'<div style="position:absolute;bottom:-15px;left:50%;transform:translateX(-50%);'
+        f'font-size:8px;color:{border_color};font-weight:700;letter-spacing:1px;">{tag}</div>'
+        f"</div>"
+    )
+
+
+def _render_mesh(
+    node_id: str,
+    label: str,
+    x: int,
+    y: int,
+    w: int,
+    *,
+    block_id: str | None = None,
+) -> str:
+    """生成独立的啮合组件。"""
+    attrs = [f'data-node="{node_id}"']
+    if block_id is not None:
+        attrs.append(f'data-block="{block_id}"')
+    cursor = "pointer" if block_id is not None else "default"
+    return (
+        f'<div {" ".join(attrs)} '
+        f'style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:34px;'
+        f'cursor:{cursor};display:flex;flex-direction:column;'
+        f'align-items:center;justify-content:center;">'
+        f'<div style="width:100%;height:0;border-top:1px solid {_ACCENT};"></div>'
+        f'<div style="font-size:11px;font-weight:700;color:{_ACCENT};'
+        f'letter-spacing:1.5px;margin:3px 0;text-align:center;">{label}</div>'
+        f'<div style="width:100%;height:0;border-top:1px solid {_ACCENT};"></div>'
+        f"</div>"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 布局坐标系
+# ---------------------------------------------------------------------------
+# 左侧输入路径 (center_x ≈ 128)
+_INPUT_SHAFT = (96, 118, 64, 324)  # x, y, w, h
+_INPUT_BRG_U = (28, 178)           # bearing 48×48
+_INPUT_BRG_L = (28, 378)
+_INPUT_MESH  = (216, 372, 110)     # x, y, w (h=34 fixed)
+
+# 右侧助力路径 (center_x ≈ 714)
+_MOTOR       = (554, 56, 128, 54)
+_BRG_WORM_L  = (580, 106)
+_WORM_SHAFT  = (564, 168, 300, 58)
+_BRG_WORM_R  = (822, 106)
+_WORM_MESH   = (659, 244, 110)
+_WHEEL_SHAFT = (682, 296, 64, 250)
+_BRG_WHEEL_L = (760, 330)
+_BRG_WHEEL_R = (760, 500)
+_HELICAL_MESH = (546, 476, 110)
+
+# 底部输出结构
+_RACK         = (200, 576, 560, 82)
+_TIE_ROD_L   = (16, 590, 168, 50)
+_TIE_ROD_R   = (776, 590, 168, 50)
+_PRELOAD_L   = (296, 670, 96, 38)
+_PRELOAD_R   = (548, 670, 96, 38)
+
+
+def _render_connections() -> str:
+    """生成 SVG 连接线覆盖层，所有坐标严格对齐组件边缘。"""
+    lines: list[str] = []
+
+    def solid(x1: int, y1: int, x2: int, y2: int) -> str:
+        return (
+            f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" '
+            f'stroke="{_BORDER}" stroke-width="1.2"/>'
+        )
+
+    def dashed(x1: int, y1: int, x2: int, y2: int) -> str:
+        return (
+            f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" '
+            f'stroke="{_ACCENT}" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.85"/>'
+        )
+
+    # ── 左侧输入路径 ──
+    # 轴承 → 输入轴 (水平短线，精确对齐)
+    lines.append(solid(76, 202, 96, 202))   # BRG upper right → shaft left
+    lines.append(solid(76, 402, 96, 402))   # BRG lower right → shaft left
+    # 输入轴 → 输入啮合 (水平虚线)
+    lines.append(dashed(160, 389, 216, 389))  # shaft right → mesh left
+    # 输入啮合 → 齿条 (斜向虚线)
+    lines.append(dashed(271, 406, 340, 576))  # mesh bottom → rack top
+
+    # ── 右侧助力路径 ──
+    # 电机 → 蜗杆轴 (垂直实线)
+    lines.append(solid(618, 110, 618, 168))   # motor bottom → shaft top
+    # 蜗杆轴承 → 蜗杆轴 (短垂直实线)
+    lines.append(solid(604, 154, 604, 168))   # BRG L bottom → shaft top
+    lines.append(solid(846, 154, 846, 168))   # BRG R bottom → shaft top
+    # 蜗杆轴 → 蜗杆蜗轮副 (垂直虚线)
+    lines.append(dashed(714, 226, 714, 244))  # shaft bottom → mesh top
+    # 蜗杆蜗轮副 → 助力小齿轮轴 (垂直虚线)
+    lines.append(dashed(714, 278, 714, 296))  # mesh bottom → wheel shaft top
+    # 助力小齿轮轴 → 轴承 (水平短实线)
+    lines.append(solid(746, 354, 760, 354))   # shaft right → BRG L left
+    lines.append(solid(746, 524, 760, 524))   # shaft right → BRG R left
+    # 助力小齿轮轴 → 助力啮合 (水平虚线)
+    lines.append(dashed(682, 493, 656, 493))  # shaft left → mesh right
+    # 助力啮合 → 齿条 (垂直虚线)
+    lines.append(dashed(601, 510, 601, 576))  # mesh bottom → rack top
+
+    # ── 底部输出结构 ──
+    # 拉杆 → 齿条 (水平实线)
+    lines.append(solid(184, 615, 200, 615))   # tie rod L → rack left
+    lines.append(solid(760, 615, 776, 615))   # rack right → tie rod R
+    # 齿条 → 预紧衬套 (短垂直实线)
+    lines.append(solid(344, 658, 344, 670))   # rack bottom → preload L
+    lines.append(solid(596, 658, 596, 670))   # rack bottom → preload R
+
+    return (
+        f'<svg style="position:absolute;left:0;top:0;width:{_WIDTH}px;height:{_HEIGHT}px;'
+        f'pointer-events:none;" xmlns="http://www.w3.org/2000/svg">'
+        + "\n".join(lines)
+        + "</svg>"
+    )
+
+
+def _render_zone_labels() -> str:
+    """生成左右路径分区标签。"""
+    return (
+        # 左侧区域标签
+        f'<div style="position:absolute;left:28px;top:90px;font-size:9px;font-weight:600;'
+        f'letter-spacing:2px;color:{_ZONE_LABEL};text-transform:uppercase;">'
+        f'Driver Input</div>'
+        # 右侧区域标签
+        f'<div style="position:absolute;left:564px;top:36px;font-size:9px;font-weight:600;'
+        f'letter-spacing:2px;color:{_ZONE_LABEL};text-transform:uppercase;">'
+        f'Motor Assist</div>'
+        # 底部区域标签
+        f'<div style="position:absolute;left:420px;top:558px;font-size:9px;font-weight:600;'
+        f'letter-spacing:2px;color:{_ZONE_LABEL};text-transform:uppercase;">'
+        f'Output</div>'
+    )
+
+
+def get_topology_bind_js(bridge_element_id: int) -> str:
+    """返回绑定拓扑图事件的 JS 代码（不含 <script> 标签）。"""
+    return f"""
+(function() {{
+  var container = document.querySelector('.topology-container');
+  if (!container) {{ console.warn('topology-container not found'); return; }}
+  var bridge = getHtmlElement({bridge_element_id});
+  if (!bridge) {{ console.warn('topology bridge not found'); return; }}
+  function emitBlockEvent(detail) {{
+    bridge.dispatchEvent(new CustomEvent('block_event', {{
+      detail: detail,
+      bubbles: true
+    }}));
+  }}
+  if (!container._topoBackgroundBound) {{
+    container._topoBackgroundBound = true;
+    container.addEventListener('click', function(e) {{
+      if (e.target.closest('[data-block], [data-node], .topology-popup')) return;
+      emitBlockEvent({{blockId: '', clickType: 'background'}});
+    }});
+  }}
+  var blocks = container.querySelectorAll('[data-block]');
+  blocks.forEach(function(el) {{
+    if (el._topoBound) return;
+    el._topoBound = true;
+    el._topoClickTimer = null;
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', function(e) {{
+      e.stopPropagation();
+      var blockId = el.getAttribute('data-block');
+      if (el._topoClickTimer) {{
+        clearTimeout(el._topoClickTimer);
+        el._topoClickTimer = null;
+        emitBlockEvent({{blockId: blockId, clickType: 'dblclick'}});
+      }} else {{
+        el._topoClickTimer = setTimeout(function() {{
+          el._topoClickTimer = null;
+          emitBlockEvent({{blockId: blockId, clickType: 'click'}});
+        }}, 300);
+      }}
+    }});
+    el.addEventListener('dblclick', function(e) {{
+      e.preventDefault();
+      e.stopPropagation();
+    }});
+  }});
+}})();
+"""
+
+
+def render_topology_html(block_values: dict[str, dict[str, Any]]) -> str:
+    """生成双小齿轮 EPS 风格的拓扑图 HTML。"""
+    parts: list[str] = [
+        f'<div style="position:relative;width:{_WIDTH}px;height:{_HEIGHT}px;'
+        f'background:{_BG};margin:0 auto;overflow:hidden;">',
+        # 主标题
+        f'<div style="position:absolute;left:28px;top:18px;font-size:10px;letter-spacing:1.6px;'
+        f'color:{_TEXT_SECONDARY};text-transform:uppercase;">Topology View</div>',
+        f'<div style="position:absolute;left:28px;top:36px;font-size:16px;font-weight:700;'
+        f'color:{_TEXT_PRIMARY};">双小齿轮 EPS 拓扑</div>',
+        _render_zone_labels(),
+        _render_connections(),
+    ]
+
+    # ── 左侧输入路径：纯示意节点 ──
+    parts.append(_render_bearing("input_brg_upper", "BRG·U", *_INPUT_BRG_U, fix=True))
+    parts.append(_render_bearing("input_brg_lower", "BRG·L", *_INPUT_BRG_L, fix=False))
+    parts.append(
+        _render_card("input_pinion_shaft", "输入小齿轮轴", "", *_INPUT_SHAFT, vertical=True)
+    )
+    parts.append(_render_mesh("input_rack_mesh", "齿轮齿条啮合", *_INPUT_MESH))
+
+    # ── 右侧助力路径：沿用现有 Stage1 block id ──
+    parts.append(
+        _render_card("motor", "电机", "MOTOR", *_MOTOR, block_id="motor")
+    )
+    parts.append(
+        _render_bearing("brg_worm_L", "BRG·L", *_BRG_WORM_L, fix=True, block_id="brg_worm_L")
+    )
+    parts.append(
+        _render_bearing("brg_worm_R", "BRG·R", *_BRG_WORM_R, fix=False, block_id="brg_worm_R")
+    )
+    parts.append(
+        _render_card(
+            "worm_shaft", "蜗杆轴", "WORM SHAFT", *_WORM_SHAFT,
+            block_id="worm_shaft",
+            values=block_values.get("worm_shaft"),
+        )
+    )
+    parts.append(
+        _render_mesh("worm_mesh", "蜗杆蜗轮副", *_WORM_MESH, block_id="worm_mesh")
+    )
+    parts.append(
+        _render_card(
+            "wheel_shaft", "助力小齿轮轴", "", *_WHEEL_SHAFT,
+            block_id="wheel_shaft",
+            values=block_values.get("wheel_shaft"),
+            vertical=True,
+        )
+    )
+    parts.append(
+        _render_bearing("brg_wheel_L", "BRG·L", *_BRG_WHEEL_L, fix=True, block_id="brg_wheel_L")
+    )
+    parts.append(
+        _render_bearing("brg_wheel_R", "BRG·R", *_BRG_WHEEL_R, fix=False, block_id="brg_wheel_R")
+    )
+    parts.append(
+        _render_mesh("helical_rack", "齿轮齿条啮合", *_HELICAL_MESH, block_id="helical_rack")
+    )
+
+    # ── 底部输出结构 ──
+    parts.append(_render_card("left_tie_rod", "左拉杆", "", *_TIE_ROD_L))
+    parts.append(_render_card("rack", "齿条", "RACK", *_RACK, block_id="rack"))
+    parts.append(_render_card("right_tie_rod", "右拉杆", "", *_TIE_ROD_R))
+    parts.append(_render_card("rack_preload_left", "预紧衬套", "", *_PRELOAD_L))
+    parts.append(_render_card("rack_preload_right", "预紧衬套", "", *_PRELOAD_R))
+
+    parts.append("</div>")
+    return "\n".join(parts)

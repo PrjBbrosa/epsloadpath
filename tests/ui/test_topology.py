@@ -1,0 +1,141 @@
+"""拓扑图 HTML 生成模块测试。"""
+
+import re
+
+from epsloadpath.ui.topology import render_topology_html
+
+
+def _node_box(html: str, node_id: str) -> dict[str, int]:
+    match = re.search(rf'data-node="{node_id}"[^>]*style="([^"]+)"', html)
+    assert match is not None, node_id
+    style = match.group(1)
+    return {
+        key: int(re.search(rf"{key}:(\d+)px", style).group(1))
+        for key in ("left", "top", "width", "height")
+    }
+
+
+def test_topology_html_contains_all_blocks():
+    """拓扑图 HTML 包含所有 10 个 block 元素。"""
+    html = render_topology_html(block_values={})
+    for block_id in [
+        "motor", "worm_shaft", "wheel_shaft", "rack",
+        "worm_mesh", "helical_rack",
+        "brg_worm_L", "brg_worm_R", "brg_wheel_L", "brg_wheel_R",
+    ]:
+        assert f'data-block="{block_id}"' in html
+
+
+def test_topology_html_contains_dual_pinion_structural_nodes():
+    """双小齿轮视图包含新增的纯示意结构节点。"""
+    html = render_topology_html(block_values={})
+    for node_id in [
+        "input_pinion_shaft",
+        "input_brg_upper",
+        "input_brg_lower",
+        "input_rack_mesh",
+        "left_tie_rod",
+        "right_tie_rod",
+        "rack_preload_left",
+        "rack_preload_right",
+    ]:
+        assert f'data-node="{node_id}"' in html
+
+
+def test_topology_html_structural_nodes_do_not_bind_block_interaction():
+    """新增结构节点只出现在 data-node，不应进入 data-block 交互集合。"""
+    html = render_topology_html(block_values={})
+    assert 'data-node="input_pinion_shaft"' in html
+    assert 'data-block="input_pinion_shaft"' not in html
+    assert 'data-node="left_tie_rod"' in html
+    assert 'data-block="left_tie_rod"' not in html
+
+
+def test_topology_html_uses_dual_pinion_labels():
+    """新拓扑文案应表达双小齿轮 EPS 的机械语义。"""
+    html = render_topology_html(block_values={})
+    assert "助力小齿轮轴" in html
+    assert "蜗杆蜗轮副" in html
+    assert "左拉杆" in html
+    assert "右拉杆" in html
+    assert "预紧衬套" in html
+
+
+def test_topology_html_uses_bearing_symbols_with_fix_and_float_styles():
+    """轴承应渲染为小圈符号，并带 FIX/FLT 区分。"""
+    html = render_topology_html(block_values={})
+    assert "border-radius:50%" in html
+    assert "FIX" in html
+    assert "FLT" in html
+
+
+def test_topology_html_renders_mesh_as_dedicated_component():
+    """啮合位置应使用独立 mesh 组件，而不是普通矩形卡片。"""
+    html = render_topology_html(block_values={})
+    assert 'data-block="worm_mesh"' in html
+    assert 'data-block="helical_rack"' in html
+    assert 'data-node="input_rack_mesh"' in html
+    assert "border-top:1px solid #cc0000" in html
+
+
+def test_topology_html_keeps_clear_gap_between_input_shaft_and_mesh():
+    """左侧输入轴与齿轮齿条啮合之间应留出明显视觉间距。"""
+    html = render_topology_html(block_values={})
+    shaft = _node_box(html, "input_pinion_shaft")
+    mesh = _node_box(html, "input_rack_mesh")
+
+    assert mesh["left"] - (shaft["left"] + shaft["width"]) >= 48
+
+
+def test_topology_html_places_right_tie_rod_below_assist_pinion_shaft():
+    """右拉杆不应与助力小齿轮轴发生垂向堆叠。"""
+    html = render_topology_html(block_values={})
+    assist = _node_box(html, "wheel_shaft")
+    tie_rod = _node_box(html, "right_tie_rod")
+
+    assert tie_rod["top"] >= assist["top"] + assist["height"] + 16
+
+
+def test_topology_html_shows_values():
+    """传入数值后 HTML 中包含数值显示。"""
+    values = {"worm_shaft": {"fa_N": 3.5}, "wheel_shaft": {"t_out_Nm": 87.2}}
+    html = render_topology_html(block_values=values)
+    assert "3.50" in html
+    assert "87.2" in html
+    assert "FA" in html
+    assert "T_OUT" in html
+    assert ">N<" in html
+    assert ">Nm<" in html
+
+
+def test_topology_html_porsche_style():
+    """验证 Porsche Engineering 风格关键 CSS 属性。"""
+    html = render_topology_html(block_values={})
+    assert "border-radius:0" in html or "border-radius: 0" in html
+    assert "#f2f0ed" in html
+    assert "#d0ccc6" in html
+
+
+def test_topology_bind_js_contains_click_handler():
+    """拓扑图事件绑定 JS 包含单击/双击、空白区关闭和 block 级 timer。"""
+    from epsloadpath.ui.topology import get_topology_bind_js
+
+    js = get_topology_bind_js(bridge_element_id=42)
+    assert "click" in js
+    assert "300" in js
+    assert "dblclick" in js
+    assert "getHtmlElement(42)" in js
+    assert "dispatchEvent(new CustomEvent('block_event'" in js
+    assert "$emit(" not in js
+    assert "background" in js
+    assert "_topoClickTimer" in js
+    assert ".topology-popup" in js
+
+
+def test_topology_bind_js_treats_structural_nodes_as_non_background():
+    """点击纯示意节点不应被当成背景点击处理。"""
+    from epsloadpath.ui.topology import get_topology_bind_js
+
+    js = get_topology_bind_js(bridge_element_id=42)
+
+    assert "[data-node]" in js
