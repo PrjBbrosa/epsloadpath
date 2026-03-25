@@ -183,29 +183,29 @@ def _render_mesh(
 # ---------------------------------------------------------------------------
 # 布局坐标系
 # ---------------------------------------------------------------------------
-# 左侧输入路径 (center_x ≈ 128)
-_INPUT_SHAFT = (96, 118, 64, 324)  # x, y, w, h
-_INPUT_BRG_U = (28, 178)           # bearing 48×48
-_INPUT_BRG_L = (28, 378)
-_INPUT_MESH  = (216, 372, 110)     # x, y, w (h=34 fixed)
+# 左侧输入路径 (center_x ≈ 128)，整体下移 50px
+_INPUT_SHAFT = (96, 168, 64, 324)  # x, y, w, h
+_INPUT_BRG_U = (28, 228)           # bearing 48×48
+_INPUT_BRG_L = (28, 428)
+_INPUT_MESH  = (216, 422, 110)     # x, y, w (h=34 fixed)
 
-# 右侧助力路径 (center_x ≈ 714)
-_MOTOR       = (554, 56, 128, 54)
-_BRG_WORM_L  = (580, 106)
-_WORM_SHAFT  = (564, 168, 300, 58)
-_BRG_WORM_R  = (822, 106)
-_WORM_MESH   = (659, 244, 110)
-_WHEEL_SHAFT = (682, 296, 64, 250)
-_BRG_WHEEL_L = (760, 330)
-_BRG_WHEEL_R = (760, 500)
-_HELICAL_MESH = (546, 476, 110)
+# 右侧助力路径 — 电机与蜗杆轴同轴（水平排列）
+_MOTOR       = (400, 170, 128, 62)
+_BRG_WORM_L  = (540, 176)          # 电机与蜗杆轴之间
+_WORM_SHAFT  = (602, 166, 246, 72) # 加高至 72px 防止文字堆叠
+_BRG_WORM_R  = (856, 176)          # 蜗杆轴右侧
+_WORM_MESH   = (670, 256, 110)
+_WHEEL_SHAFT = (686, 308, 64, 240)
+_BRG_WHEEL_L = (764, 342)
+_BRG_WHEEL_R = (764, 502)
+_HELICAL_MESH = (550, 478, 110)
 
 # 底部输出结构
-_RACK         = (200, 576, 560, 82)
-_TIE_ROD_L   = (16, 590, 168, 50)
-_TIE_ROD_R   = (776, 590, 168, 50)
-_PRELOAD_L   = (296, 670, 96, 38)
-_PRELOAD_R   = (548, 670, 96, 38)
+_RACK         = (200, 580, 560, 82)
+_TIE_ROD_L   = (16, 594, 168, 50)
+_TIE_ROD_R   = (776, 594, 168, 50)
+_PRELOAD_L   = (296, 674, 96, 38)
+_PRELOAD_R   = (548, 674, 96, 38)
 
 
 def _render_connections() -> str:
@@ -224,40 +224,41 @@ def _render_connections() -> str:
             f'stroke="{_ACCENT}" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.85"/>'
         )
 
-    # ── 左侧输入路径 ──
-    # 轴承 → 输入轴 (水平短线，精确对齐)
-    lines.append(solid(76, 202, 96, 202))   # BRG upper right → shaft left
-    lines.append(solid(76, 402, 96, 402))   # BRG lower right → shaft left
+    # ── 左侧输入路径（下移 50px 后） ──
+    # 轴承 → 输入轴 (水平短线)
+    lines.append(solid(76, 252, 96, 252))   # BRG upper right → shaft left
+    lines.append(solid(76, 452, 96, 452))   # BRG lower right → shaft left
     # 输入轴 → 输入啮合 (水平虚线)
-    lines.append(dashed(160, 389, 216, 389))  # shaft right → mesh left
+    lines.append(dashed(160, 439, 216, 439))  # shaft right → mesh left
     # 输入啮合 → 齿条 (斜向虚线)
-    lines.append(dashed(271, 406, 340, 576))  # mesh bottom → rack top
+    lines.append(dashed(271, 456, 340, 580))  # mesh bottom → rack top
 
-    # ── 右侧助力路径 ──
-    # 电机 → 蜗杆轴 (垂直实线)
-    lines.append(solid(618, 110, 618, 168))   # motor bottom → shaft top
-    # 蜗杆轴承 → 蜗杆轴 (短垂直实线)
-    lines.append(solid(604, 154, 604, 168))   # BRG L bottom → shaft top
-    lines.append(solid(846, 154, 846, 168))   # BRG R bottom → shaft top
+    # ── 右侧助力路径（电机与蜗杆轴同轴水平排列） ──
+    # 电机 → 蜗杆轴承 L (水平实线)
+    lines.append(solid(528, 201, 540, 201))   # motor right → BRG L left
+    # 蜗杆轴承 L → 蜗杆轴 (水平实线)
+    lines.append(solid(588, 201, 602, 201))   # BRG L right → shaft left
+    # 蜗杆轴 → 蜗杆轴承 R (水平实线)
+    lines.append(solid(848, 201, 856, 201))   # shaft right → BRG R left
     # 蜗杆轴 → 蜗杆蜗轮副 (垂直虚线)
-    lines.append(dashed(714, 226, 714, 244))  # shaft bottom → mesh top
+    lines.append(dashed(725, 238, 725, 256))  # shaft bottom → mesh top
     # 蜗杆蜗轮副 → 助力小齿轮轴 (垂直虚线)
-    lines.append(dashed(714, 278, 714, 296))  # mesh bottom → wheel shaft top
+    lines.append(dashed(725, 290, 718, 308))  # mesh bottom → wheel shaft top
     # 助力小齿轮轴 → 轴承 (水平短实线)
-    lines.append(solid(746, 354, 760, 354))   # shaft right → BRG L left
-    lines.append(solid(746, 524, 760, 524))   # shaft right → BRG R left
+    lines.append(solid(750, 366, 764, 366))   # shaft right → BRG L left
+    lines.append(solid(750, 526, 764, 526))   # shaft right → BRG R left
     # 助力小齿轮轴 → 助力啮合 (水平虚线)
-    lines.append(dashed(682, 493, 656, 493))  # shaft left → mesh right
+    lines.append(dashed(686, 495, 660, 495))  # shaft left → mesh right
     # 助力啮合 → 齿条 (垂直虚线)
-    lines.append(dashed(601, 510, 601, 576))  # mesh bottom → rack top
+    lines.append(dashed(605, 512, 605, 580))  # mesh bottom → rack top
 
     # ── 底部输出结构 ──
     # 拉杆 → 齿条 (水平实线)
-    lines.append(solid(184, 615, 200, 615))   # tie rod L → rack left
-    lines.append(solid(760, 615, 776, 615))   # rack right → tie rod R
+    lines.append(solid(184, 619, 200, 619))   # tie rod L → rack left
+    lines.append(solid(760, 619, 776, 619))   # rack right → tie rod R
     # 齿条 → 预紧衬套 (短垂直实线)
-    lines.append(solid(344, 658, 344, 670))   # rack bottom → preload L
-    lines.append(solid(596, 658, 596, 670))   # rack bottom → preload R
+    lines.append(solid(344, 662, 344, 674))   # rack bottom → preload L
+    lines.append(solid(596, 662, 596, 674))   # rack bottom → preload R
 
     return (
         f'<svg style="position:absolute;left:0;top:0;width:{_WIDTH}px;height:{_HEIGHT}px;'
@@ -270,16 +271,16 @@ def _render_connections() -> str:
 def _render_zone_labels() -> str:
     """生成左右路径分区标签。"""
     return (
-        # 左侧区域标签
-        f'<div style="position:absolute;left:28px;top:90px;font-size:9px;font-weight:600;'
+        # 左侧区域标签（随输入路径下移）
+        f'<div style="position:absolute;left:28px;top:140px;font-size:9px;font-weight:600;'
         f'letter-spacing:2px;color:{_ZONE_LABEL};text-transform:uppercase;">'
         f'Driver Input</div>'
         # 右侧区域标签
-        f'<div style="position:absolute;left:564px;top:36px;font-size:9px;font-weight:600;'
+        f'<div style="position:absolute;left:400px;top:145px;font-size:9px;font-weight:600;'
         f'letter-spacing:2px;color:{_ZONE_LABEL};text-transform:uppercase;">'
         f'Motor Assist</div>'
         # 底部区域标签
-        f'<div style="position:absolute;left:420px;top:558px;font-size:9px;font-weight:600;'
+        f'<div style="position:absolute;left:420px;top:562px;font-size:9px;font-weight:600;'
         f'letter-spacing:2px;color:{_ZONE_LABEL};text-transform:uppercase;">'
         f'Output</div>'
     )

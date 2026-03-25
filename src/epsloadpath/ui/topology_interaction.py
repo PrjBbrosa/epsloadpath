@@ -44,12 +44,12 @@ BLOCK_TITLES = {
 }
 
 POPUP_ANCHORS: dict[str, tuple[int, int]] = {
-    "motor": (690, 50),
-    "rack": (480, 568),
-    "brg_worm_L": (636, 98),
-    "brg_worm_R": (878, 98),
-    "brg_wheel_L": (816, 322),
-    "brg_wheel_R": (816, 492),
+    "motor": (536, 164),
+    "rack": (480, 572),
+    "brg_worm_L": (596, 170),
+    "brg_worm_R": (912, 170),
+    "brg_wheel_L": (820, 336),
+    "brg_wheel_R": (820, 496),
 }
 
 
