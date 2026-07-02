@@ -2,6 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 > 本计划交由 Codex 执行。配套设计见 `docs/superpowers/specs/2026-07-03-coupling-body-component-library-design.md`。
+> 2026-07-03 复审修订: 当前机器 `python3` 为 3.14 且缺 pytest；agent 执行前必须完成下方环境预检。当前派工先执行 Phase A 检查点，不跨入 B/C/D，除非 controller/用户明确放行。
 
 **Goal:** 补齐端口类型系统 + 组件库（轴承/皮带/衬套/齿条），并把 EPS 计算链升级为双小齿轮共享齿条装配，最后打通拓扑 UI。
 
@@ -16,10 +17,21 @@
 - 坐标系：轴 `x=轴向,y=切向,z=径向`；齿条 `U=行程,V=侧向,W=分离`。
 - 效率 η∈(0,1] 为主输入；蜗杆副从 η 反推等效摩擦，用户 μ 不参与力计算。
 - `core/` 不依赖 UI；`ui/` 不含计算逻辑。
-- 测试命令：`PYTHONPATH=src python3 -m pytest tests/ -v`（本仓库未安装为可执行包，必须带 `PYTHONPATH=src`）。
+- 环境预检：所有执行 agent 先运行下面命令；不要提交 `.venv/`。
+
+```bash
+export TEST_PY=.venv/bin/python
+if [ ! -x "$TEST_PY" ]; then python3.12 -m venv .venv; fi
+"$TEST_PY" -m pip install -e . pytest
+```
+
+- 测试命令：`PYTHONPATH=src "$TEST_PY" -m pytest tests/ -v`（本仓库未安装为可执行包，必须带 `PYTHONPATH=src`；后文所有 pytest 命令默认已执行环境预检并设置 `TEST_PY`）。
 - git 操作只限定在 `EPSloadPath/` 路径内（仓库在外层 `/Users/donghang` git 根下），`git add`/`commit` 显式列文件路径。
 - commit message 英文，格式 `<type>: <desc>`，每个 commit 一件事。
 - 数值容差：力/扭矩相对 `1e-9`，平衡残差绝对 `1e-6`。
+- `PortMismatchError`、`UnsupportedConfigurationError` 必须继承 `EPSLoadPathError`。
+- `DIAGNOSTIC` 端口只供 UI/报告读取，不允许通过 `add_connection` 连线；可选输入端口不新增 schema 标志，由各 block 的 `calculate()` 容忍缺省输入。
+- 本轮允许 `SCALAR` 继续承载无单位派生指标（如 `S0`、`L10_Mrev`、`L10h`），不得再承载转速、力、配置或 checks。
 
 ---
 
@@ -33,7 +45,7 @@
 - Test: `tests/core/test_ports.py`（已存在，追加）
 
 **Interfaces:**
-- Produces: `PhysicalQuantity` 新增 `SPEED, FORCE, DISPLACEMENT, RACK_LOAD, CONFIG, DIAGNOSTIC`；`PortMismatchError(Exception)`
+- Produces: `PhysicalQuantity` 新增 `SPEED, FORCE, DISPLACEMENT, RACK_LOAD, CONFIG, DIAGNOSTIC`；`PortMismatchError(EPSLoadPathError)`；`DIAGNOSTIC` 不可连线
 
 - [ ] **Step 1: 写失败测试**
 
@@ -59,11 +71,17 @@ def test_speed_and_force_are_distinct():
     spd = Port(name="n", direction=PortDirection.OUT, quantity=PhysicalQuantity.SPEED)
     frc = Port(name="f", direction=PortDirection.IN, quantity=PhysicalQuantity.FORCE)
     assert not spd.can_connect_to(frc)
+
+
+def test_diagnostic_ports_do_not_connect():
+    diag_out = Port(name="checks", direction=PortDirection.OUT, quantity=PhysicalQuantity.DIAGNOSTIC)
+    diag_in = Port(name="checks", direction=PortDirection.IN, quantity=PhysicalQuantity.DIAGNOSTIC)
+    assert not diag_out.can_connect_to(diag_in)
 ```
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/core/test_ports.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/core/test_ports.py -v`
 Expected: FAIL（AttributeError: SPEED 等）
 
 - [ ] **Step 3: 扩展 PhysicalQuantity**
@@ -85,21 +103,31 @@ class PhysicalQuantity(StrEnum):
     SCALAR = "scalar"             # 仅兜底
 ```
 
-`can_connect_to` 不变（已按 quantity 相等 + 方向相反判断）。
+`can_connect_to` 增加 `DIAGNOSTIC` 禁连保护，其余仍按 quantity 相等 + 方向相反判断。
+
+```python
+def can_connect_to(self, other: "Port") -> bool:
+    """判断此端口能否连接到另一端口。"""
+    if self.quantity == PhysicalQuantity.DIAGNOSTIC or other.quantity == PhysicalQuantity.DIAGNOSTIC:
+        return False
+    if self.direction == other.direction:
+        return False
+    return self.quantity == other.quantity
+```
 
 - [ ] **Step 4: 加 PortMismatchError**
 
 ```python
 # src/epsloadpath/core/errors.py 追加
-class PortMismatchError(Exception):
+class PortMismatchError(EPSLoadPathError):
     """端口类型或方向不匹配，禁止连接。"""
 ```
 
-（若 `errors.py` 已有基类如 `EpsError`，让 `PortMismatchError` 继承之，保持层次一致；先读该文件确认。）
+当前 `errors.py` 已有 `EPSLoadPathError`，必须继承它，保持异常层次一致。
 
 - [ ] **Step 5: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/core/test_ports.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/core/test_ports.py -v`
 Expected: PASS
 
 - [ ] **Step 6: 提交**
@@ -127,36 +155,75 @@ git commit -m "feat: refine port quantity types and add PortMismatchError"
 # tests/assemblies/test_graph.py 追加
 import pytest
 from epsloadpath.assemblies.graph import AssemblyGraph, Connection
+from epsloadpath.core.block import BlockBase, BlockMeta, BlockResult
 from epsloadpath.core.errors import PortMismatchError
-from epsloadpath.modules.motor import MotorBlock
-from epsloadpath.modules.worm_gear_block import WormGearMeshBlock
+from epsloadpath.core.ports import Port, PortDirection, PhysicalQuantity
+
+
+class SpeedSourceBlock(BlockBase):
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="speed_source", version="0.1", description="测试转速源")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [Port(name="speed", direction=PortDirection.OUT, quantity=PhysicalQuantity.SPEED)]
+
+    def calculate(self, inputs):
+        return BlockResult(outputs={"speed": 1000.0})
+
+
+class TorqueSinkBlock(BlockBase):
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="torque_sink", version="0.1", description="测试扭矩输入")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [Port(name="torque", direction=PortDirection.IN, quantity=PhysicalQuantity.TORQUE)]
+
+    def calculate(self, inputs):
+        return BlockResult(outputs={})
+
+
+class SpeedSinkBlock(BlockBase):
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="speed_sink", version="0.1", description="测试转速输入")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [Port(name="speed", direction=PortDirection.IN, quantity=PhysicalQuantity.SPEED)]
+
+    def calculate(self, inputs):
+        return BlockResult(outputs={})
 
 
 def test_add_connection_rejects_type_mismatch():
     g = AssemblyGraph()
-    g.add_block("motor", MotorBlock())
-    g.add_block("worm", WormGearMeshBlock())
-    # motor.output_speed_rpm(SPEED) → worm.input_torque_Nm(TORQUE) 类型不符
+    g.add_block("source", SpeedSourceBlock())
+    g.add_block("sink", TorqueSinkBlock())
+    # speed(SPEED) → torque(TORQUE) 类型不符
     with pytest.raises(PortMismatchError):
         g.add_connection(Connection(
-            from_block="motor", from_port="output_speed_rpm",
-            to_block="worm", to_port="input_torque_Nm"))
+            from_block="source", from_port="speed",
+            to_block="sink", to_port="torque"))
 
 
 def test_add_connection_accepts_matching_type():
     g = AssemblyGraph()
-    g.add_block("motor", MotorBlock())
-    g.add_block("worm", WormGearMeshBlock())
+    g.add_block("source", SpeedSourceBlock())
+    g.add_block("sink", SpeedSinkBlock())
     g.add_connection(Connection(
-        from_block="motor", from_port="output_torque_Nm",
-        to_block="worm", to_port="input_torque_Nm"))  # 不抛错
+        from_block="source", from_port="speed",
+        to_block="sink", to_port="speed"))  # 不抛错
 ```
 
-> 注意：本测试依赖 Task A3 完成端口迁移后 motor 的 `output_speed_rpm` 为 SPEED、`output_torque_Nm` 为 TORQUE。若先做 A2，可用两个临时 stub block 构造 TORQUE vs SPEED 端口。建议 A2 与 A3 相邻执行，A2 测试在 A3 后转绿。
+> 注意：A2 测试必须用 stub block，不能依赖 A3 的 motor/worm 端口迁移；这样 A2 在 A1 后即可独立红/绿。
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/assemblies/test_graph.py::test_add_connection_rejects_type_mismatch -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/assemblies/test_graph.py::test_add_connection_rejects_type_mismatch -v`
 Expected: FAIL（未抛 PortMismatchError）
 
 - [ ] **Step 3: 在 add_connection 加校验**
@@ -186,7 +253,10 @@ def _validate_connection(self, conn: Connection) -> None:
             f"({from_port.quantity}) → {conn.to_block}.{conn.to_port}({to_port.quantity})")
 ```
 
-- [ ] **Step 4: 运行 A3 后确认通过**（先跳过，见 A3 收尾）
+- [ ] **Step 4: 运行确认通过**
+
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/assemblies/test_graph.py -v`
+Expected: PASS
 
 - [ ] **Step 5: 提交**
 
@@ -197,12 +267,12 @@ git commit -m "feat: validate port compatibility on add_connection"
 
 ---
 
-## Task A3: 现有块端口迁移 + shaft_support NotSupportedError
+## Task A3: 现有块端口迁移 + shaft_support UnsupportedConfigurationError
 
 **Files:**
 - Modify: `src/epsloadpath/modules/motor.py`, `shaft.py`, `worm_gear_block.py`, `helical_rack_block.py`
 - Modify: `src/epsloadpath/assemblies/shaft_support.py`
-- Modify: `src/epsloadpath/core/errors.py`（加 `NotSupportedError`）
+- Modify: `src/epsloadpath/core/errors.py`（加 `UnsupportedConfigurationError`）
 - Test: 相关既有测试全跑
 
 **Interfaces:**
@@ -236,9 +306,23 @@ def test_shaft_config_and_diagnostic_ports():
     assert ports["checks"] == PhysicalQuantity.DIAGNOSTIC
 ```
 
+```python
+# tests/modules/test_worm_gear_block.py / test_helical_rack_block.py 追加
+from epsloadpath.core.ports import PhysicalQuantity
+from epsloadpath.modules.worm_gear_block import WormGearMeshBlock
+from epsloadpath.modules.helical_rack_block import HelicalRackBlock
+
+def test_existing_coupling_config_ports_are_specific():
+    worm_ports = {p.name: p.quantity for p in WormGearMeshBlock().ports}
+    rack_ports = {p.name: p.quantity for p in HelicalRackBlock().ports}
+    assert worm_ports["params"] == PhysicalQuantity.CONFIG
+    assert rack_ports["params"] == PhysicalQuantity.CONFIG
+    assert rack_ports["rack_force_N"] == PhysicalQuantity.FORCE
+```
+
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_motor.py tests/modules/test_shaft.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_motor.py tests/modules/test_shaft.py tests/modules/test_worm_gear_block.py tests/modules/test_helical_rack_block.py -v`
 Expected: FAIL
 
 - [ ] **Step 3: 迁移各块端口**
@@ -254,21 +338,21 @@ Port(name="output_speed_rpm", direction=PortDirection.OUT, quantity=PhysicalQuan
 `worm_gear_block.py`：`params`→CONFIG。
 `helical_rack_block.py`：`params`→CONFIG，`rack_force_N`→FORCE。
 
-- [ ] **Step 4: shaft_support 不支持布置改 NotSupportedError**
+- [ ] **Step 4: shaft_support 不支持布置改 UnsupportedConfigurationError**
 
 ```python
 # core/errors.py 追加
-class NotSupportedError(Exception):
+class UnsupportedConfigurationError(EPSLoadPathError):
     """请求的配置/布置暂不支持。"""
 ```
 ```python
 # shaft_support.py _solve_axial_reactions 末尾
-raise NotSupportedError(f"暂不支持的支承布置: {arrangement}（当前仅 LR/RL 定-浮）")
+raise UnsupportedConfigurationError(f"暂不支持的支承布置: {arrangement}（当前仅 LR/RL 定-浮）")
 ```
 
 - [ ] **Step 5: 全量回归（含 A2 转绿）**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/ -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/ -v`
 Expected: PASS（数值无漂移；A2 两测试转绿）
 
 - [ ] **Step 6: 写审计报告**
@@ -281,6 +365,8 @@ Expected: PASS（数值无漂移；A2 两测试转绿）
 git add src/epsloadpath/modules/motor.py src/epsloadpath/modules/shaft.py src/epsloadpath/modules/worm_gear_block.py src/epsloadpath/modules/helical_rack_block.py src/epsloadpath/assemblies/shaft_support.py src/epsloadpath/core/errors.py tests/ docs/reports/2026-07-03-component-interface-audit.md
 git commit -m "refactor: migrate existing block ports to specific quantity types"
 ```
+
+**Phase A 检查点 / 当前派工终点**：执行 agent 到这里必须停止并回报。要求 `PYTHONPATH=src "$TEST_PY" -m pytest tests/ -v` 通过、审计报告已落库、最近三个 commit 分别对应 A1/A2/A3。不要进入 Phase B，除非 controller/用户明确继续。
 
 ---
 
@@ -317,7 +403,7 @@ def test_helical_is_coupling():
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/core/test_coupling.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/core/test_coupling.py -v`
 Expected: FAIL（ImportError）
 
 - [ ] **Step 3: 实现基类**
@@ -353,7 +439,7 @@ class CouplingBlock(BlockBase):
 
 - [ ] **Step 5: 运行确认通过 + 全量回归**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/core/test_coupling.py tests/ -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/core/test_coupling.py tests/ -v`
 Expected: PASS
 
 - [ ] **Step 6: 提交**
@@ -403,7 +489,7 @@ def test_rack_load_mapping():
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_helical_rack.py::test_rack_load_mapping -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_helical_rack.py::test_rack_load_mapping -v`
 Expected: FAIL
 
 - [ ] **Step 3: 加 RackLoad schema**
@@ -451,7 +537,7 @@ ports 追加 `Port(name="rack_load", direction=OUT, quantity=RACK_LOAD)`；`calc
 
 - [ ] **Step 6: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_helical_rack.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_helical_rack.py -v`
 Expected: PASS
 
 - [ ] **Step 7: 提交**
@@ -476,7 +562,7 @@ git commit -m "feat: emit rack_load with U/V/W mapping from pinion-rack mesh"
 - Produces:
   - `BearingData(designation, type, C_dynamic_N, C0_static_N, X, X0, Y0, e_Y_table, limiting_speed_rpm, source, applicable_range, review_status, revision)`；`e_Y_table: list[EYRow]`，`EYRow(fa_over_c0, e, Y)`
   - `load_bearing(designation: str) -> BearingData`
-  - `interpolate_e_Y(data: BearingData, fa_over_c0: float) -> tuple[float, float]`（表外钳制到端点，不外推）
+  - `interpolate_e_Y(data: BearingData, fa_over_c0: float) -> tuple[float, float]`（表外钳制到端点，不外推；单点表直接返回该点；空表抛 `ValueError`）
 
 - [ ] **Step 1: 写测试**
 
@@ -507,11 +593,20 @@ def test_interpolation_clamps_below_and_above():
     e_hi, Y_hi = interpolate_e_Y(d, 5.0)    # 高于最大 → 钳到末行
     assert (e_lo, Y_lo) == pytest.approx((0.30, 1.5))
     assert (e_hi, Y_hi) == pytest.approx((0.40, 1.0))
+
+def test_single_point_table_returns_that_point():
+    d = load_bearing("NU205")
+    assert interpolate_e_Y(d, 0.5) == pytest.approx((10.0, 0.0))
+
+def test_empty_table_raises_clear_error():
+    d = load_bearing("_test_ball").model_copy(update={"e_Y_table": []})
+    with pytest.raises(ValueError, match="e_Y_table"):
+        interpolate_e_Y(d, 0.1)
 ```
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/data/test_bearing_loader.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/data/test_bearing_loader.py -v`
 Expected: FAIL
 
 - [ ] **Step 3: schema**
@@ -614,6 +709,10 @@ def load_bearing(designation: str) -> BearingData:
 def interpolate_e_Y(data: BearingData, fa_over_c0: float) -> tuple[float, float]:
     """按 Fa/C0 线性插值 e、Y；表外钳制到端点，不外推。"""
     rows = sorted(data.e_Y_table, key=lambda r: r.fa_over_c0)
+    if not rows:
+        raise ValueError(f"轴承 {data.designation} 的 e_Y_table 为空")
+    if len(rows) == 1:
+        return rows[0].e, rows[0].Y
     if fa_over_c0 <= rows[0].fa_over_c0:
         return rows[0].e, rows[0].Y
     if fa_over_c0 >= rows[-1].fa_over_c0:
@@ -627,7 +726,7 @@ def interpolate_e_Y(data: BearingData, fa_over_c0: float) -> tuple[float, float]
 
 - [ ] **Step 6: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/data/test_bearing_loader.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/data/test_bearing_loader.py -v`
 Expected: PASS
 
 - [ ] **Step 7: 提交**
@@ -643,7 +742,6 @@ git commit -m "feat: add bearing parameter library and e/Y interpolation loader"
 
 **Files:**
 - Create: `src/epsloadpath/modules/bearing.py`
-- Create: `src/epsloadpath/schemas/bearing_io.py`（BearingConfig / BearingResult）
 - Test: `tests/modules/test_bearing.py`
 
 **Interfaces:**
@@ -700,7 +798,7 @@ def test_no_speed_no_l10h():
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_bearing.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_bearing.py -v`
 Expected: FAIL
 
 - [ ] **Step 3: 实现 BearingBlock**
@@ -801,17 +899,15 @@ class BearingBlock(BlockBase):
 
 - [ ] **Step 4: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_bearing.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_bearing.py -v`
 Expected: PASS
 
 - [ ] **Step 5: 提交**
 
 ```bash
-git add src/epsloadpath/modules/bearing.py src/epsloadpath/schemas/bearing_io.py tests/modules/test_bearing.py
+git add src/epsloadpath/modules/bearing.py tests/modules/test_bearing.py
 git commit -m "feat: add BearingBlock with ISO 281 load/life model"
 ```
-
-> 注：若不新建 `bearing_io.py`（config 直接用 dict），删除对应 File 条目与 git add 路径。
 
 ---
 
@@ -824,7 +920,7 @@ git commit -m "feat: add BearingBlock with ISO 281 load/life model"
 
 **Interfaces:**
 - Produces: `BeltDriveBlock(CouplingBlock)`；IN `input_torque_Nm`(TORQUE)/`speed_rpm`(SPEED)/`config`(CONFIG)；OUT `output_torque_Nm`(TORQUE)/`tight_tension_N`(FORCE)/`slack_tension_N`(FORCE)/`driver_shaft_load`(SHAFT_LOAD)/`driven_shaft_load`(SHAFT_LOAD)/`checks`(DIAGNOSTIC)
-- 公式：`Ft=2T/d_driver`；`T2=Ft/(e^{μθ}-1)`，`T1=T2·e^{μθ}`；`T_out=Ft·(d_driven/2)·η`；轴载 `S=T1+T2`（径向）
+- 公式：`Ft=2T/d_driver`；`T2=Ft/(e^{μθ}-1)`，`T1=T2·e^{μθ}`；`T_out=Ft·(d_driven/2)·η`；轴载 `S=T1+T2`（径向）。本轮没有输入初始预紧力，因此不判定真实打滑；仅在 `μθ` 很小导致所需张力异常放大时给摩擦裕度警告。
 
 - [ ] **Step 1: 写手算基准测试**
 
@@ -849,19 +945,20 @@ def test_capstan_tensions_and_output():
     # T1 - T2 == Ft
     assert out["tight_tension_N"] - out["slack_tension_N"] == pytest.approx(200.0, abs=1e-2)
 
-def test_slip_warning_when_slack_nonpositive():
+def test_low_friction_margin_warns():
     b = BeltDriveBlock()
     cfg = {"driver_pitch_diameter_mm": 100.0, "driven_pitch_diameter_mm": 100.0,
            "wrap_angle_deg": 1.0, "friction_coefficient": 0.01,  # μθ→0 使 T2 极大但仍>0
            "transmission_efficiency": 1.0,
            "driver_mesh_position_x_mm": 0.0, "driven_mesh_position_x_mm": 0.0}
     out = b.calculate({"input_torque_Nm": 10.0, "config": cfg}).outputs
-    assert out["slack_tension_N"] > 0  # 物理上 capstan 恒 >0；打滑校验见 checks 说明
+    assert out["slack_tension_N"] > 0  # capstan 联立下恒 >0
+    assert out["checks"]["warnings"]
 ```
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_belt_drive.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_belt_drive.py -v`
 Expected: FAIL
 
 - [ ] **Step 3: schema**
@@ -949,12 +1046,15 @@ class BeltDriveBlock(CouplingBlock):
                                 force_x_N=0.0, force_y_N=0.0, force_z_N=S)
         driven_load = ShaftLoad(name="belt_driven", position_x_mm=cfg.driven_mesh_position_x_mm,
                                 force_x_N=0.0, force_y_N=0.0, force_z_N=S)
-        warnings = [] if T2 > 0 else ["松边张力≤0，皮带打滑"]
+        mu_theta = mu * theta
+        warnings = []
+        if mu_theta < 0.05:
+            warnings.append(f"摩擦包角 μθ={mu_theta:.4f} 很小，所需初始张力可能异常偏大")
 
         return BlockResult(
             outputs={"output_torque_Nm": T_out, "tight_tension_N": T1, "slack_tension_N": T2,
                      "driver_shaft_load": driver_load, "driven_shaft_load": driven_load,
-                     "checks": {"warnings": warnings, "belt_pull_N": S}},
+                     "checks": {"warnings": warnings, "belt_pull_N": S, "mu_theta": mu_theta}},
             assumptions=["Euler capstan 摩擦", "刚性带轮，忽略带质量/离心/滑差",
                          "平行轴无轴向，轴载=T1+T2"],
             trace=[
@@ -970,7 +1070,7 @@ class BeltDriveBlock(CouplingBlock):
 
 - [ ] **Step 5: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_belt_drive.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_belt_drive.py -v`
 Expected: PASS
 
 - [ ] **Step 6: 提交**
@@ -1024,7 +1124,7 @@ def test_over_linear_range_warns():
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_bushing.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_bushing.py -v`
 Expected: FAIL
 
 - [ ] **Step 3: schema**（`Force3D` 复用或新增）
@@ -1038,6 +1138,12 @@ class Force3D(BaseModel):
 ```
 ```python
 # schemas/inputs.py 追加
+class BushingDisplacement(BaseModel):
+    dx_mm: float
+    dy_mm: float
+    dz_mm: float
+
+
 class BushingConfig(BaseModel):
     k_axial_N_per_mm: float = Field(ge=0)
     k_radial_N_per_mm: float = Field(ge=0)
@@ -1062,7 +1168,7 @@ from typing import Any
 from epsloadpath.core.block import BlockBase, BlockMeta, BlockResult
 from epsloadpath.core.ports import Port, PortDirection, PhysicalQuantity
 from epsloadpath.core.tracing import TraceStep
-from epsloadpath.schemas.inputs import BushingConfig
+from epsloadpath.schemas.inputs import BushingConfig, BushingDisplacement
 from epsloadpath.schemas.outputs import Force3D
 
 class BushingBlock(BlockBase):
@@ -1085,7 +1191,8 @@ class BushingBlock(BlockBase):
     def calculate(self, inputs: dict[str, Any]) -> BlockResult:
         cfg = BushingConfig(**inputs["config"])
         d = inputs["displacement"]
-        dx, dy, dz = d["dx_mm"], d["dy_mm"], d["dz_mm"]
+        disp = d if isinstance(d, BushingDisplacement) else BushingDisplacement(**d)
+        dx, dy, dz = disp.dx_mm, disp.dy_mm, disp.dz_mm
         Fx = cfg.k_axial_N_per_mm * dx + cfg.preload_x_N
         Fy = cfg.k_radial_N_per_mm * dy + cfg.preload_y_N
         Fz = cfg.k_radial_N_per_mm * dz + cfg.preload_z_N
@@ -1105,7 +1212,7 @@ class BushingBlock(BlockBase):
 
 - [ ] **Step 5: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_bushing.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_bushing.py -v`
 Expected: PASS
 
 - [ ] **Step 6: 提交**
@@ -1136,7 +1243,7 @@ git commit -m "feat: add BushingBlock with linear stiffness model"
 # tests/modules/test_rack.py
 import pytest
 from epsloadpath.modules.rack import RackBlock
-from epsloadpath.schemas.inputs import RackLoad
+from epsloadpath.schemas.inputs import RackConfig, RackLoad
 
 def _cfg():
     return {"support_1_position_u_mm": 0.0, "support_2_position_u_mm": 300.0,
@@ -1163,11 +1270,15 @@ def test_w_support_reactions_balance():
     # ΣF、ΣM 残差≈0
     assert abs(out["checks"]["residual_force_w_N"]) < 1e-6
     assert abs(out["checks"]["residual_moment_w_Nmm"]) < 1e-6
+
+def test_support_positions_must_not_coincide():
+    with pytest.raises(ValueError, match="不能重合"):
+        RackConfig(support_1_position_u_mm=0.0, support_2_position_u_mm=0.0)
 ```
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_rack.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_rack.py -v`
 Expected: FAIL
 
 - [ ] **Step 3: rack_support 反力数学**
@@ -1270,17 +1381,25 @@ class RackBlock(BlockBase):
 ```
 ```python
 # schemas/inputs.py 追加
+# 同步把 inputs.py 顶部 import 改为:
+# from pydantic import BaseModel, Field, field_validator, model_validator
 class RackConfig(BaseModel):
     support_1_position_u_mm: float
     support_2_position_u_mm: float
     tie_rod_left_position_u_mm: float = 0.0
     tie_rod_right_position_u_mm: float = 0.0
-    tie_rod_split: float = 0.5
+    tie_rod_split: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_support_span(self) -> "RackConfig":
+        if self.support_1_position_u_mm == self.support_2_position_u_mm:
+            raise ValueError("齿条支承位置不能重合")
+        return self
 ```
 
 - [ ] **Step 5: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/modules/test_rack.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/modules/test_rack.py -v`
 Expected: PASS
 
 - [ ] **Step 6: 提交**
@@ -1292,7 +1411,7 @@ git commit -m "feat: add RackBlock translational body with two-support reactions
 
 ---
 
-**Phase B 检查点**：`PYTHONPATH=src python3 -m pytest tests/ -v` 全绿；四个新块 + 数据库 + 齿条啮合升级完成。用户验收后进入 Phase C。
+**Phase B 检查点**：`PYTHONPATH=src "$TEST_PY" -m pytest tests/ -v` 全绿；四个新块 + 数据库 + 齿条啮合升级完成。用户验收后进入 Phase C。
 
 ---
 
@@ -1421,7 +1540,7 @@ def test_wheel_shaft_carries_worm_and_assist(minimal_dual_pinion_input):
 
 - [ ] **Step 2: 运行确认失败**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/assemblies/test_dual_pinion_assembly.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/assemblies/test_dual_pinion_assembly.py -v`
 Expected: FAIL
 
 - [ ] **Step 3: 实现装配图**
@@ -1443,7 +1562,7 @@ Expected: FAIL
 
 - [ ] **Step 4: 运行确认通过**
 
-Run: `PYTHONPATH=src python3 -m pytest tests/assemblies/test_dual_pinion_assembly.py -v`
+Run: `PYTHONPATH=src "$TEST_PY" -m pytest tests/assemblies/test_dual_pinion_assembly.py -v`
 Expected: PASS
 
 - [ ] **Step 5: 提交**
@@ -1526,12 +1645,12 @@ def test_left_path_and_rack_are_interactive():
 
 ## Task D3: UI 冒烟 + 全量回归
 
-- [ ] **Step 1:** 运行 `PYTHONPATH=src python3 -m pytest tests/ui/ tests/ -v`，修复所有因数据源迁移产生的回归（真相源单一、popup/drawer 映射、background close 边界）。
-- [ ] **Step 2:** 冒烟 `PYTHONPATH=src python3 -m epsloadpath.ui.app`（若环境允许），确认页面渲染、左路径/齿条可点、popup/drawer 正确。
+- [ ] **Step 1:** 运行 `PYTHONPATH=src "$TEST_PY" -m pytest tests/ui/ tests/ -v`，修复所有因数据源迁移产生的回归（真相源单一、popup/drawer 映射、background close 边界）。
+- [ ] **Step 2:** 冒烟 `PYTHONPATH=src "$TEST_PY" -m epsloadpath.ui.app`（若环境允许），确认页面渲染、左路径/齿条可点、popup/drawer 正确。
 - [ ] **Step 3:** 写任务报告 `docs/reports/2026-07-03-coupling-body-component-library.md`（Summary/Scope/Architecture Decisions/Verification/Remaining Work）。
 - [ ] **Step 4: 提交** `docs: dual-pinion component library task report`
 
-**Phase D 检查点 / 全项目验收**：见 spec §12。`PYTHONPATH=src python3 -m pytest tests/ -v` 全绿。
+**Phase D 检查点 / 全项目验收**：见 spec §12。`PYTHONPATH=src "$TEST_PY" -m pytest tests/ -v` 全绿。
 
 ---
 

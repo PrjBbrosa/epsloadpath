@@ -4,6 +4,7 @@
 > 状态: 已确认，可进入实现
 > 范围: 内核端口层 + 组件库（轴承/皮带/衬套/齿条）+ 双小齿轮装配 + Stage1 拓扑 UI
 > 执行者: Codex（本 spec 需自包含，不依赖对话上下文）
+> 复审: 2026-07-03 已按当前仓库接口复核；实现计划先执行 Phase A 检查点，再决定是否继续 B/C/D。
 
 ---
 
@@ -104,11 +105,13 @@
 | `CONFIG` | 块配置参数包，仅 CONFIG↔CONFIG（**新增，隔离配置与信号**） | dict / 模型 |
 | `DIAGNOSTIC` | 校验/诊断输出（checks），不参与物理连线（**新增**） | dict |
 
-`SCALAR` 保留但降级为「仅兜底」，现有全部用法迁到上述具体类型。
+`SCALAR` 保留但降级为「仅兜底」。现有物理信号和配置包必须迁到上述具体类型；允许继续使用 `SCALAR` 的场景仅限无单位/维度无关的派生指标（例如 `S0`、`L10_Mrev`、`L10h`），不得再承载转速、力、配置或 checks。
 
 ### 4.2 连线校验
 
-`graph.add_connection` 增加校验：解析 `from_block.from_port` / `to_block.to_port`，取两端 `Port`，调用 `can_connect_to`；不匹配抛新异常 `PortMismatchError`（加到 `core/errors.py`）。`set_input` 走静态输入，不涉及端口配对，不校验。
+`graph.add_connection` 增加校验：解析 `from_block.from_port` / `to_block.to_port`，取两端 `Port`，调用 `can_connect_to`；不匹配抛新异常 `PortMismatchError`（加到 `core/errors.py`，继承 `EPSLoadPathError`）。`set_input` 走静态输入，不涉及端口配对，不校验。
+
+`DIAGNOSTIC` 是结果诊断输出，只供 UI/报告读取，不允许通过 `add_connection` 进入图内物理连线；`can_connect_to` 遇到任一端为 `DIAGNOSTIC` 必须返回 `False`。可选输入端口不新增 `required` 标记，本轮约定为：端口可声明但 `calculate()` 必须能容忍该输入缺省。
 
 > 注意 `merge_as_list=True` 的一对多连线：多个 OUT 端口连到同一个 IN 端口，每条都要单独校验类型一致。
 
@@ -118,7 +121,7 @@
 |---|---|---|
 | `worm_gear` 力分解 | η→μ_eff 反推自洽；力/扭矩闭合（`T2=Fa1·d2/2`，trace 用 `T1·i·η` 交叉验证）；`moment_z=0` 经核物理正确（偏置纯径向，切向力只产生扭矩不产生 z 弯矩） | 补端口契约文档；`params`→CONFIG；不改数学 |
 | `helical_rack` | η 只作用齿条推力、轴载用完整 Ft，是有意设计 | 补文档；`params`→CONFIG；新增 `rack_load` 输出（见 §6.4）；`rack_force_N` 端口 SCALAR→FORCE |
-| `shaft_support` | ΣF/ΣM 残差推导正确；LR/RL 轴向分配正确；轴承位置重合已抛错 | 不支持的支承布置改为清晰的 `NotSupportedError`（含中文消息） |
+| `shaft_support` | ΣF/ΣM 残差推导正确；LR/RL 轴向分配正确；轴承位置重合已抛错 | 不支持的支承布置改为清晰的 `UnsupportedConfigurationError`（含中文消息） |
 | `Motor` 端口 | `torque_Nm`/`speed_rpm` 为 SCALAR | → TORQUE / SPEED |
 | `Shaft` 端口 | `support_config`=SCALAR，`checks`=SCALAR | → CONFIG / DIAGNOSTIC |
 | 全体 `params` 端口 | SCALAR | → CONFIG |
@@ -231,14 +234,14 @@
 ### 6.2 数据库加载器 — `src/epsloadpath/data/bearings/loader.py`（或 `assemblies`/`core` 合适层）
 
 - `load_bearing(designation) -> BearingData`（pydantic）：按型号读 JSON，带来源元数据
-- `interpolate_e_Y(bearing_data, fa_over_c0) -> (e, Y)`：`e_Y_table` 线性插值；**低于最小/高于最大 `fa_over_c0` 时钳制到端点**（不外推），并在返回里标注钳制；表为空或单点时退化处理
+- `interpolate_e_Y(bearing_data, fa_over_c0) -> (e, Y)`：`e_Y_table` 线性插值；**低于最小/高于最大 `fa_over_c0` 时钳制到端点**（不外推）。本轮函数签名只返回 `(e, Y)`；如调用方需要暴露钳制状态，在 `checks`/`trace` 中记录。表为空时抛清晰异常，单点表直接返回该点。
 - 缺失型号抛清晰异常
 
 ### 6.3 新增 schema
 
-- `schemas/inputs.py`：`RackLoad`（§3.2）、`BushingDisplacement`（3D）、各新块的 `*Input`/`*Config`
-- `schemas/outputs.py`：`BearingResult`、`BeltDriveResult`、`BushingResult`、`RackSolveResult`、`RackSupportReaction`
-- `data/bearings` 的 `BearingData` schema
+- `schemas/inputs.py`：`RackLoad`（§3.2）、`BushingDisplacement`（3D）、`RackConfig`、`BeltDriveConfig`、`BushingConfig`
+- `schemas/outputs.py`：`Force3D`，以及需要进入 typed aggregation 的结果模型（例如 `RackSolveResult`）；纯 `BlockResult.outputs` 已覆盖的 block 级结果不强制另建一套真相源
+- `schemas/bearing_data.py`：`BearingData` / `EYRow`，用于 `data/bearings` JSON 校验
 
 ### 6.4 小齿轮-齿条啮合块升级
 
@@ -330,11 +333,11 @@ Phase A/B 不动 UI，保证随时可回退；Phase C 不动 UI；Phase D 单独
 
 ## 12. 验收标准
 
-1. `PhysicalQuantity` 细化完成，全仓无残留「误用 SCALAR」；`add_connection` 强制端口校验，错连抛 `PortMismatchError`
+1. `PhysicalQuantity` 细化完成，全仓无残留「误用 SCALAR」（仅允许无单位派生指标继续用 `SCALAR`）；`add_connection` 强制端口校验，错连抛 `PortMismatchError`，`DIAGNOSTIC` 不可连线
 2. 现有 5 块端口迁移完成、数值回归无漂移；审计报告落库
 3. `BearingBlock`/`BeltDriveBlock`/`BushingBlock`/`RackBlock` 四块齐全，各带 trace/checks 与手算基准测试
 4. `data/bearings/` ≥2 型号 + 插值加载器（边界钳制、缺失型号报错）通过测试
 5. 小齿轮-齿条啮合块输出 `rack_load`，坐标映射（Ft→U / Fr→W / Fa→V）经测试
 6. 双小齿轮装配图可执行：两路推力在齿条 U 向叠加，齿条 V/W 支承反力满足 ΣF/ΣM≈0
 7. Stage1 拓扑 UI 迁移到双小齿轮真实计算，左侧输入路径与齿条可点、popup/drawer 正确，真相源单一
-8. `pytest tests/ -v` 全绿
+8. 通过计划中定义的 Python 3.12 测试命令全绿
