@@ -57,6 +57,27 @@ def test_w_support_reactions_balance():
     assert abs(out["checks"]["residual_moment_w_Nmm"]) < 1e-6
 
 
+def test_v_support_reactions_balance():
+    """V 向（侧向）非零手算样例。
+
+    手算: 支承1@0, 支承2@300; total_v = 300 + (-120) = 180 N;
+          M = 300 * 50 + (-120) * 250 = -15000 N*mm;
+          R2 = -(-15000) / 300 = 50 N; R1 = -180 - 50 = -230 N
+    """
+    block = RackBlock()
+    loads = [
+        RackLoad(name="input", position_u_mm=50.0, force_u_N=0.0, force_v_N=300.0, force_w_N=0.0),
+        RackLoad(name="assist", position_u_mm=250.0, force_u_N=0.0, force_v_N=-120.0, force_w_N=0.0),
+    ]
+
+    out = block.calculate({"loads": loads, "config": _config()}).outputs
+
+    assert out["support_2_reaction"].force_y_N == pytest.approx(50.0)
+    assert out["support_1_reaction"].force_y_N == pytest.approx(-230.0)
+    assert abs(out["checks"]["residual_force_v_N"]) < 1e-6
+    assert abs(out["checks"]["residual_moment_v_Nmm"]) < 1e-6
+
+
 def test_support_positions_must_not_coincide():
     with pytest.raises(ValueError, match="不能重合"):
         RackConfig(support_1_position_u_mm=0.0, support_2_position_u_mm=0.0)
