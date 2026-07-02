@@ -1,0 +1,27 @@
+{
+  "designation": "_test_ball",
+  "type": "ball",
+  "bore_mm": 25,
+  "C_dynamic_N": 10000,
+  "C0_static_N": 10000,
+  "X": 0.5,
+  "X0": 0.6,
+  "Y0": 0.5,
+  "e_Y_table": [
+    {
+      "fa_over_c0": 0.1,
+      "e": 0.3,
+      "Y": 1.5
+    },
+    {
+      "fa_over_c0": 0.5,
+      "e": 0.4,
+      "Y": 1.0
+    }
+  ],
+  "limiting_speed_rpm": 14000,
+  "source": "合成测试数据（非真实产品）",
+  "applicable_range": "仅用于单元测试",
+  "review_status": "test-fixture",
+  "revision": "2026-07-03"
+}

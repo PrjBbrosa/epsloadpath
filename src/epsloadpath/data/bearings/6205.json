@@ -1,0 +1,42 @@
+{
+  "designation": "6205",
+  "type": "ball",
+  "bore_mm": 25,
+  "C_dynamic_N": 14800,
+  "C0_static_N": 7800,
+  "X": 0.56,
+  "X0": 0.6,
+  "Y0": 0.5,
+  "e_Y_table": [
+    {
+      "fa_over_c0": 0.025,
+      "e": 0.22,
+      "Y": 2.0
+    },
+    {
+      "fa_over_c0": 0.04,
+      "e": 0.24,
+      "Y": 1.8
+    },
+    {
+      "fa_over_c0": 0.07,
+      "e": 0.27,
+      "Y": 1.6
+    },
+    {
+      "fa_over_c0": 0.13,
+      "e": 0.31,
+      "Y": 1.4
+    },
+    {
+      "fa_over_c0": 0.25,
+      "e": 0.37,
+      "Y": 1.2
+    }
+  ],
+  "limiting_speed_rpm": 14000,
+  "source": "SKF 通用样本（占位，需工程审核）",
+  "applicable_range": "室温，纯径向/联合载荷",
+  "review_status": "draft",
+  "revision": "2026-07-03"
+}

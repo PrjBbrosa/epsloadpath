@@ -1,0 +1,22 @@
+{
+  "designation": "NU205",
+  "type": "roller",
+  "bore_mm": 25,
+  "C_dynamic_N": 28600,
+  "C0_static_N": 27000,
+  "X": 1.0,
+  "X0": 1.0,
+  "Y0": 0.0,
+  "e_Y_table": [
+    {
+      "fa_over_c0": 0.0,
+      "e": 10.0,
+      "Y": 0.0
+    }
+  ],
+  "limiting_speed_rpm": 15000,
+  "source": "SKF 通用样本（占位，需工程审核）",
+  "applicable_range": "纯径向载荷",
+  "review_status": "draft",
+  "revision": "2026-07-03"
+}
