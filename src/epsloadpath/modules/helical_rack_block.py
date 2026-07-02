@@ -23,6 +23,7 @@ class HelicalRackBlock(CouplingBlock):
             Port(name="params", direction=PortDirection.IN, quantity=PhysicalQuantity.CONFIG),
             Port(name="rack_force_N", direction=PortDirection.OUT, quantity=PhysicalQuantity.FORCE),
             Port(name="shaft_load", direction=PortDirection.OUT, quantity=PhysicalQuantity.SHAFT_LOAD),
+            Port(name="rack_load", direction=PortDirection.OUT, quantity=PhysicalQuantity.RACK_LOAD),
         ]
 
     def calculate(self, inputs: dict[str, Any]) -> BlockResult:
@@ -31,7 +32,11 @@ class HelicalRackBlock(CouplingBlock):
         mesh_input = HelicalPinionRackInput(torque_input_Nm=torque, **params)
         mesh_result = calculate_helical_pinion_rack_mesh(mesh_input)
         return BlockResult(
-            outputs={"rack_force_N": mesh_result.rack_force_N, "shaft_load": mesh_result.shaft_load},
+            outputs={
+                "rack_force_N": mesh_result.rack_force_N,
+                "shaft_load": mesh_result.shaft_load,
+                "rack_load": mesh_result.rack_load,
+            },
             assumptions=mesh_result.assumptions,
             trace=mesh_result.trace,
         )

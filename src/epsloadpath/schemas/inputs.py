@@ -37,6 +37,19 @@ class ShaftLoad(BaseModel):
     moment_z_Nmm: float = 0.0
 
 
+class RackLoad(BaseModel):
+    """齿条上的集中载荷。
+
+    坐标系: U=行程, V=侧向, W=分离。
+    """
+
+    name: str
+    position_u_mm: float
+    force_u_N: float
+    force_v_N: float
+    force_w_N: float
+
+
 class HelicalPinionRackInput(BaseModel):
     """斜齿轮齿条啮合输入。"""
 
@@ -46,6 +59,7 @@ class HelicalPinionRackInput(BaseModel):
     transverse_pressure_angle_deg: float
     mesh_efficiency: float
     mesh_position_x_mm: float
+    rack_mesh_position_u_mm: float = 0.0
 
     @field_validator("mesh_efficiency")
     @classmethod

@@ -18,7 +18,7 @@
 from math import radians, tan
 
 from epsloadpath.core.tracing import TraceStep
-from epsloadpath.schemas.inputs import HelicalPinionRackInput, ShaftLoad
+from epsloadpath.schemas.inputs import HelicalPinionRackInput, RackLoad, ShaftLoad
 from epsloadpath.schemas.outputs import HelicalPinionRackResult
 
 
@@ -55,9 +55,17 @@ def calculate_helical_pinion_rack_mesh(input_data: HelicalPinionRackInput) -> He
         force_z_N=radial_force_N,
         moment_y_Nmm=moment_y_Nmm,
     )
+    rack_load = RackLoad(
+        name="pinion_rack",
+        position_u_mm=input_data.rack_mesh_position_u_mm,
+        force_u_N=rack_force_N,
+        force_v_N=axial_force_N,
+        force_w_N=radial_force_N,
+    )
     return HelicalPinionRackResult(
         rack_force_N=rack_force_N,
         shaft_load=shaft_load,
+        rack_load=rack_load,
         assumptions=[
             "ISO 21771 标准力分解",
             "刚性啮合，忽略齿面变形",
@@ -68,6 +76,9 @@ def calculate_helical_pinion_rack_mesh(input_data: HelicalPinionRackInput) -> He
             TraceStep(name="Fa_轴向力", expression="Ft·tan(β)", value=axial_force_N),
             TraceStep(name="Fr_径向力", expression="Ft·tan(αt)", value=radial_force_N),
             TraceStep(name="F_rack_齿条推力", expression="Ft·η", value=rack_force_N),
+            TraceStep(name="rack_load_U_行程力", expression="Ft·η", value=rack_load.force_u_N),
+            TraceStep(name="rack_load_V_侧向力", expression="Fa", value=rack_load.force_v_N),
+            TraceStep(name="rack_load_W_分离力", expression="Fr", value=rack_load.force_w_N),
             TraceStep(name="My_附加弯矩", expression="Fa·r", value=moment_y_Nmm),
         ],
     )

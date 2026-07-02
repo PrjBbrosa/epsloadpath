@@ -62,3 +62,22 @@ def test_helical_mesh_rejects_non_positive_efficiency():
             mesh_efficiency=0.0,
             mesh_position_x_mm=40.0,
         )
+
+
+def test_rack_load_mapping():
+    result = calculate_helical_pinion_rack_mesh(
+        HelicalPinionRackInput(
+            torque_input_Nm=10.0,
+            pinion_pitch_diameter_mm=50.0,
+            helix_angle_deg=20.0,
+            transverse_pressure_angle_deg=25.0,
+            mesh_efficiency=0.9,
+            mesh_position_x_mm=90.0,
+            rack_mesh_position_u_mm=120.0,
+        )
+    )
+
+    assert result.rack_load.force_u_N == pytest.approx(result.rack_force_N)
+    assert result.rack_load.force_v_N == pytest.approx(result.shaft_load.force_x_N)
+    assert result.rack_load.force_w_N == pytest.approx(result.shaft_load.force_z_N)
+    assert result.rack_load.position_u_mm == pytest.approx(120.0)

@@ -3,7 +3,7 @@
 from pydantic import BaseModel, Field
 
 from epsloadpath.core.tracing import TraceStep
-from epsloadpath.schemas.inputs import ShaftLoad
+from epsloadpath.schemas.inputs import RackLoad, ShaftLoad
 
 
 class BearingReaction(BaseModel):
@@ -30,6 +30,7 @@ class HelicalPinionRackResult(BaseModel):
 
     rack_force_N: float
     shaft_load: ShaftLoad
+    rack_load: RackLoad
     assumptions: list[str] = Field(default_factory=list)
     trace: list[TraceStep] = Field(default_factory=list)
 
