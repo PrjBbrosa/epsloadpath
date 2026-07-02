@@ -3,7 +3,7 @@
 from enum import StrEnum
 from typing import Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class SupportArrangement(StrEnum):
@@ -48,6 +48,23 @@ class RackLoad(BaseModel):
     force_u_N: float
     force_v_N: float
     force_w_N: float
+
+
+class RackConfig(BaseModel):
+    """齿条刚性双支承配置。"""
+
+    support_1_position_u_mm: float
+    support_2_position_u_mm: float
+    tie_rod_left_position_u_mm: float = 0.0
+    tie_rod_right_position_u_mm: float = 0.0
+    tie_rod_split: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_support_span(self) -> "RackConfig":
+        """齿条两支承位置不能重合。"""
+        if self.support_1_position_u_mm == self.support_2_position_u_mm:
+            raise ValueError("齿条支承位置不能重合")
+        return self
 
 
 class HelicalPinionRackInput(BaseModel):
