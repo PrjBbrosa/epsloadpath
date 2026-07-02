@@ -6,13 +6,14 @@
 
 from typing import Any
 
-from epsloadpath.core.block import BlockBase, BlockMeta, BlockResult
+from epsloadpath.core.block import BlockMeta, BlockResult
+from epsloadpath.core.coupling import CouplingBlock
 from epsloadpath.core.ports import Port, PortDirection, PhysicalQuantity
 from epsloadpath.modules.worm_gear import calculate_worm_gear_mesh
 from epsloadpath.schemas.inputs import WormGearMeshInput
 
 
-class WormGearMeshBlock(BlockBase):
+class WormGearMeshBlock(CouplingBlock):
     """蜗杆蜗轮啮合 block。"""
 
     @property

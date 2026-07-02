@@ -2,13 +2,14 @@
 
 from typing import Any
 
-from epsloadpath.core.block import BlockBase, BlockMeta, BlockResult
+from epsloadpath.core.block import BlockMeta, BlockResult
+from epsloadpath.core.coupling import CouplingBlock
 from epsloadpath.core.ports import Port, PortDirection, PhysicalQuantity
 from epsloadpath.modules.helical_rack import calculate_helical_pinion_rack_mesh
 from epsloadpath.schemas.inputs import HelicalPinionRackInput
 
 
-class HelicalRackBlock(BlockBase):
+class HelicalRackBlock(CouplingBlock):
     """斜齿轮齿条 block。"""
 
     @property
