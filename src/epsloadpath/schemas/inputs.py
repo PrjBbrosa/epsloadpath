@@ -114,6 +114,25 @@ class BeltDriveConfig(BaseModel):
     driven_mesh_position_x_mm: float = 0.0
 
 
+class BushingDisplacement(BaseModel):
+    """衬套三向位移。"""
+
+    dx_mm: float
+    dy_mm: float
+    dz_mm: float
+
+
+class BushingConfig(BaseModel):
+    """衬套线性刚度配置。"""
+
+    k_axial_N_per_mm: float = Field(ge=0)
+    k_radial_N_per_mm: float = Field(ge=0)
+    max_displacement_mm: float = Field(gt=0)
+    preload_x_N: float = 0.0
+    preload_y_N: float = 0.0
+    preload_z_N: float = 0.0
+
+
 class Stage1Input(BaseModel):
     """首版总装输入。"""
 

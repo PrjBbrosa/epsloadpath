@@ -15,6 +15,14 @@ class BearingReaction(BaseModel):
     force_z_N: float
 
 
+class Force3D(BaseModel):
+    """三维力向量。"""
+
+    force_x_N: float
+    force_y_N: float
+    force_z_N: float
+
+
 class SupportSolveResult(BaseModel):
     """两轴承支承求解结果。"""
 
