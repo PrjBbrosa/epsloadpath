@@ -3,7 +3,7 @@
 公式来源: DIN 3996:2019, Niemann Maschinenelemente Band 3
 经验系数: 无硬编码经验系数，所有参数由用户输入
 假设条件: 刚性啮合，忽略热变形和弹性变形，单齿啮合
-适用工况: 静态/准静态，转速 < 3000 rpm
+适用工况: 静态/准静态，转速 < 3000 rpm，仅蜗杆驱动（正输入扭矩）；反拖未建模
 简化条件: 忽略齿面磨损，忽略轴向窜动
 
 设计决策（方案B）:
@@ -21,6 +21,7 @@
 
 from math import atan, cos, radians, sin, tan
 
+from epsloadpath.core.errors import UnsupportedConfigurationError
 from epsloadpath.core.tracing import TraceStep
 from epsloadpath.schemas.inputs import ShaftLoad, WormGearMeshInput
 from epsloadpath.schemas.outputs import WormGearMeshResult
@@ -37,7 +38,15 @@ def calculate_worm_gear_mesh(input_data: WormGearMeshInput) -> WormGearMeshResul
       5. Fa1 = Fn·(cos(αn)·cos(γ)-μ_eff·sin(γ))  蜗杆轴向力
       6. Fr = Fn·sin(αn)                          径向力
       7. T₂ = Fa1·d₂/2                           蜗轮输出扭矩
+
+    输入边界:
+      torque_input_Nm 必须为正；零/负输入对应反拖或无驱动工况，需要独立模型。
     """
+    if input_data.torque_input_Nm <= 0.0:
+        raise UnsupportedConfigurationError(
+            "蜗杆副暂不支持零/负输入扭矩（反拖工况需独立的反拖效率/自锁模型）"
+        )
+
     # 单位转换
     d1_m = input_data.worm_pitch_diameter_mm / 1000.0
     d2_m = input_data.wheel_pitch_diameter_mm / 1000.0
@@ -101,6 +110,7 @@ def calculate_worm_gear_mesh(input_data: WormGearMeshInput) -> WormGearMeshResul
     assumptions = [
         "DIN 3996 标准力分解",
         "刚性啮合，忽略热变形和弹性变形",
+        "仅支持蜗杆驱动正输入扭矩；反拖工况未建模",
         f"啮合效率 η={eta:.4f}（主输入）",
         f"等效摩擦系数 μ_eff={mu_eff:.6f}（从η反推）",
     ]
