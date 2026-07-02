@@ -5,6 +5,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from epsloadpath.core.block import BlockBase, BlockResult
+from epsloadpath.core.errors import PortMismatchError
+from epsloadpath.core.ports import PortDirection
 
 
 class Connection(BaseModel):
@@ -28,7 +30,39 @@ class AssemblyGraph:
         self._blocks[block_id] = block
 
     def add_connection(self, connection: Connection) -> None:
+        self._validate_connection(connection)
         self._connections.append(connection)
+
+    def _validate_connection(self, connection: Connection) -> None:
+        """校验两端已注册 block 的端口兼容性。"""
+        if connection.from_block not in self._blocks or connection.to_block not in self._blocks:
+            return
+
+        from_block = self._blocks[connection.from_block]
+        to_block = self._blocks[connection.to_block]
+        from_port = from_block.get_port(connection.from_port)
+        to_port = to_block.get_port(connection.to_port)
+
+        if from_port is None:
+            raise PortMismatchError(
+                f"连接端口不存在: {connection.from_block}.{connection.from_port}"
+            )
+        if to_port is None:
+            raise PortMismatchError(
+                f"连接端口不存在: {connection.to_block}.{connection.to_port}"
+            )
+        if from_port.direction != PortDirection.OUT or to_port.direction != PortDirection.IN:
+            raise PortMismatchError(
+                "端口方向不匹配: "
+                f"{connection.from_block}.{connection.from_port}({from_port.direction}) -> "
+                f"{connection.to_block}.{connection.to_port}({to_port.direction})"
+            )
+        if not from_port.can_connect_to(to_port):
+            raise PortMismatchError(
+                "端口类型不匹配: "
+                f"{connection.from_block}.{connection.from_port}({from_port.quantity}) -> "
+                f"{connection.to_block}.{connection.to_port}({to_port.quantity})"
+            )
 
     def set_input(self, block_id: str, port_name: str, value: Any) -> None:
         """设置静态输入（不来自其他 block 的值）。"""

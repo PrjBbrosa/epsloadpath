@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from epsloadpath.core.block import BlockBase, BlockMeta, BlockResult
+from epsloadpath.core.errors import PortMismatchError
 from epsloadpath.core.ports import Port, PortDirection, PhysicalQuantity
 from epsloadpath.assemblies.graph import AssemblyGraph, Connection
 
@@ -47,6 +48,57 @@ class SumListBlock(BlockBase):
 
     def calculate(self, inputs: dict[str, Any]) -> BlockResult:
         return BlockResult(outputs={"total_out": sum(inputs["values_in"])})
+
+
+class SpeedSourceBlock(BlockBase):
+    """输出转速信号。"""
+
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="speed_source", version="0.1", description="转速源")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [
+            Port(name="speed_rpm", direction=PortDirection.OUT, quantity=PhysicalQuantity.SPEED),
+        ]
+
+    def calculate(self, inputs: dict[str, Any]) -> BlockResult:
+        return BlockResult(outputs={"speed_rpm": inputs.get("speed_rpm", 1000.0)})
+
+
+class TorqueSinkBlock(BlockBase):
+    """接收扭矩信号。"""
+
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="torque_sink", version="0.1", description="扭矩接收端")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [
+            Port(name="torque_Nm", direction=PortDirection.IN, quantity=PhysicalQuantity.TORQUE),
+        ]
+
+    def calculate(self, inputs: dict[str, Any]) -> BlockResult:
+        return BlockResult(outputs={"torque_Nm": inputs["torque_Nm"]})
+
+
+class SpeedSinkBlock(BlockBase):
+    """接收转速信号。"""
+
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="speed_sink", version="0.1", description="转速接收端")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [
+            Port(name="speed_rpm", direction=PortDirection.IN, quantity=PhysicalQuantity.SPEED),
+        ]
+
+    def calculate(self, inputs: dict[str, Any]) -> BlockResult:
+        return BlockResult(outputs={"speed_rpm": inputs["speed_rpm"]})
 
 
 # ---------------------------------------------------------------------------
@@ -121,3 +173,32 @@ def test_graph_static_input():
     results = graph.execute()
 
     assert results["solo"].outputs["value_out"] == 84
+
+
+def test_add_connection_rejects_type_mismatch():
+    """SPEED 输出不能连接到 TORQUE 输入。"""
+    graph = AssemblyGraph()
+    graph.add_block("source", SpeedSourceBlock())
+    graph.add_block("sink", TorqueSinkBlock())
+
+    with pytest.raises(PortMismatchError, match="端口类型不匹配"):
+        graph.add_connection(Connection(
+            from_block="source",
+            from_port="speed_rpm",
+            to_block="sink",
+            to_port="torque_Nm",
+        ))
+
+
+def test_add_connection_accepts_matching_type():
+    """SPEED 输出可以连接到 SPEED 输入。"""
+    graph = AssemblyGraph()
+    graph.add_block("source", SpeedSourceBlock())
+    graph.add_block("sink", SpeedSinkBlock())
+
+    graph.add_connection(Connection(
+        from_block="source",
+        from_port="speed_rpm",
+        to_block="sink",
+        to_port="speed_rpm",
+    ))
