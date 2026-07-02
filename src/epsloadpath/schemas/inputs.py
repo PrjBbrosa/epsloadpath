@@ -102,6 +102,18 @@ class TwoBearingSupportConfig(BaseModel):
     arrangement: SupportArrangement
 
 
+class BeltDriveConfig(BaseModel):
+    """皮带带轮传动配置。"""
+
+    driver_pitch_diameter_mm: float = Field(gt=0)
+    driven_pitch_diameter_mm: float = Field(gt=0)
+    wrap_angle_deg: float = Field(gt=0)
+    friction_coefficient: float = Field(gt=0)
+    transmission_efficiency: float = Field(gt=0, le=1)
+    driver_mesh_position_x_mm: float = 0.0
+    driven_mesh_position_x_mm: float = 0.0
+
+
 class Stage1Input(BaseModel):
     """首版总装输入。"""
 

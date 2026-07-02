@@ -45,6 +45,18 @@ class WormGearMeshResult(BaseModel):
     trace: list[TraceStep] = Field(default_factory=list)
 
 
+class BeltDriveResult(BaseModel):
+    """皮带带轮传动结果。"""
+
+    output_torque_Nm: float
+    tight_tension_N: float
+    slack_tension_N: float
+    driver_shaft_load: ShaftLoad
+    driven_shaft_load: ShaftLoad
+    assumptions: list[str] = Field(default_factory=list)
+    trace: list[TraceStep] = Field(default_factory=list)
+
+
 class Stage1Result(BaseModel):
     """首版总装结果。"""
 
