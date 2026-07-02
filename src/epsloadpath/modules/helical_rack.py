@@ -8,6 +8,7 @@
 力分解约定:
   轴载荷基于齿面上的完整切向力 Ft = 2T/d（效率损失不影响轴承载荷）。
   齿条有效推力 = Ft × η（效率损失体现在输出侧）。
+  双向扭矩下 Ft、Fa、rack_force 随符号翻转；分离力 Fr 恒正。
 
 坐标系约定（小齿轮轴局部坐标系）:
   x = 轴向（螺旋方向产生的轴向力）
@@ -28,8 +29,12 @@ def calculate_helical_pinion_rack_mesh(input_data: HelicalPinionRackInput) -> He
     计算步骤:
       1. Ft = 2·T/d                     小齿轮切向力
       2. Fa = Ft·tan(β)                 轴向力（螺旋角引起）
-      3. Fr = Ft·tan(αt)                径向力（压力角引起）
+      3. Fr = |Ft|·tan(αt)              径向分离力（压力角引起）
       4. F_rack = Ft·η                  齿条有效推力
+
+    双向扭矩约定:
+      torque_input_Nm 带符号，正=约定正转向。Ft、Fa、rack_force 随符号翻转；
+      分离力 Fr 恒正（W 方向 = 小齿轮推离齿条）。
     """
     pinion_pitch_diameter_m = input_data.pinion_pitch_diameter_mm / 1000.0
 
@@ -41,7 +46,7 @@ def calculate_helical_pinion_rack_mesh(input_data: HelicalPinionRackInput) -> He
 
     # 轴上载荷基于完整 Ft
     axial_force_N = tangential_force_N * tan(radians(input_data.helix_angle_deg))
-    radial_force_N = tangential_force_N * tan(radians(input_data.transverse_pressure_angle_deg))
+    radial_force_N = abs(tangential_force_N) * tan(radians(input_data.transverse_pressure_angle_deg))
 
     # 附加弯矩：轴向力在分度圆半径处产生弯矩 My = Fa × r
     r_mm = input_data.pinion_pitch_diameter_mm / 2.0
@@ -74,7 +79,7 @@ def calculate_helical_pinion_rack_mesh(input_data: HelicalPinionRackInput) -> He
         trace=[
             TraceStep(name="Ft_切向力", expression="2·T/d", value=tangential_force_N),
             TraceStep(name="Fa_轴向力", expression="Ft·tan(β)", value=axial_force_N),
-            TraceStep(name="Fr_径向力", expression="Ft·tan(αt)", value=radial_force_N),
+            TraceStep(name="Fr_径向力", expression="|Ft|·tan(αt)", value=radial_force_N),
             TraceStep(name="F_rack_齿条推力", expression="Ft·η", value=rack_force_N),
             TraceStep(name="rack_load_U_行程力", expression="Ft·η", value=rack_load.force_u_N),
             TraceStep(name="rack_load_V_侧向力", expression="Fa", value=rack_load.force_v_N),
