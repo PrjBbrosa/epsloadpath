@@ -23,10 +23,10 @@ class ShaftBlock(BlockBase):
     def ports(self) -> list[Port]:
         return [
             Port(name="loads", direction=PortDirection.IN, quantity=PhysicalQuantity.SHAFT_LOAD),
-            Port(name="support_config", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
+            Port(name="support_config", direction=PortDirection.IN, quantity=PhysicalQuantity.CONFIG),
             Port(name="left_reaction", direction=PortDirection.OUT, quantity=PhysicalQuantity.BEARING_REACTION),
             Port(name="right_reaction", direction=PortDirection.OUT, quantity=PhysicalQuantity.BEARING_REACTION),
-            Port(name="checks", direction=PortDirection.OUT, quantity=PhysicalQuantity.SCALAR),
+            Port(name="checks", direction=PortDirection.OUT, quantity=PhysicalQuantity.DIAGNOSTIC),
         ]
 
     def calculate(self, inputs: dict[str, Any]) -> BlockResult:

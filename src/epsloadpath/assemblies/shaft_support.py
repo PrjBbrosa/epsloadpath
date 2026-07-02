@@ -1,5 +1,6 @@
 """两轴承支承轴系的静力平衡求解。"""
 
+from epsloadpath.core.errors import UnsupportedConfigurationError
 from epsloadpath.core.tracing import TraceStep
 from epsloadpath.schemas.inputs import BearingSpec, ShaftLoad, SupportArrangement
 from epsloadpath.schemas.outputs import BearingReaction, SupportSolveResult
@@ -62,7 +63,9 @@ def _solve_axial_reactions(
         return -total_force_x_N, 0.0
     if arrangement == SupportArrangement.LOCATING_FLOATING_RL:
         return 0.0, -total_force_x_N
-    raise ValueError(f"暂不支持的支承布置: {arrangement}")
+    raise UnsupportedConfigurationError(
+        f"暂不支持的支承布置: {arrangement}（当前仅 LR/RL 定-浮）"
+    )
 
 
 def _solve_radial_reactions(

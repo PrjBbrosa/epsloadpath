@@ -19,8 +19,8 @@ class HelicalRackBlock(BlockBase):
     def ports(self) -> list[Port]:
         return [
             Port(name="input_torque_Nm", direction=PortDirection.IN, quantity=PhysicalQuantity.TORQUE),
-            Port(name="params", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
-            Port(name="rack_force_N", direction=PortDirection.OUT, quantity=PhysicalQuantity.SCALAR),
+            Port(name="params", direction=PortDirection.IN, quantity=PhysicalQuantity.CONFIG),
+            Port(name="rack_force_N", direction=PortDirection.OUT, quantity=PhysicalQuantity.FORCE),
             Port(name="shaft_load", direction=PortDirection.OUT, quantity=PhysicalQuantity.SHAFT_LOAD),
         ]
 

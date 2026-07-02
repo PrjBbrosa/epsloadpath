@@ -1,5 +1,6 @@
 import pytest
 from epsloadpath.modules.helical_rack_block import HelicalRackBlock
+from epsloadpath.core.ports import PhysicalQuantity
 
 
 def test_helical_rack_block_has_correct_ports():
@@ -7,6 +8,14 @@ def test_helical_rack_block_has_correct_ports():
     assert "input_torque_Nm" in block.input_port_names
     assert "rack_force_N" in block.output_port_names
     assert "shaft_load" in block.output_port_names
+
+
+def test_helical_rack_ports_use_config_and_force_quantities():
+    block = HelicalRackBlock()
+    ports = {port.name: port for port in block.ports}
+
+    assert ports["params"].quantity == PhysicalQuantity.CONFIG
+    assert ports["rack_force_N"].quantity == PhysicalQuantity.FORCE
 
 
 def test_helical_rack_block_calculates_rack_force():

@@ -1,6 +1,7 @@
 import pytest
 
 from epsloadpath.assemblies.shaft_support import solve_two_bearing_support
+from epsloadpath.core.errors import UnsupportedConfigurationError
 from epsloadpath.schemas.inputs import BearingSpec, ShaftLoad, SupportArrangement
 
 
@@ -71,5 +72,18 @@ def test_support_solver_requires_distinct_bearing_positions():
             left_bearing=left,
             right_bearing=right,
             arrangement=SupportArrangement.LOCATING_FLOATING_LR,
+            loads=[],
+        )
+
+
+def test_support_solver_rejects_unsupported_arrangement():
+    left = BearingSpec(name="left", position_x_mm=0.0)
+    right = BearingSpec(name="right", position_x_mm=100.0)
+
+    with pytest.raises(UnsupportedConfigurationError, match="暂不支持的支承布置"):
+        solve_two_bearing_support(
+            left_bearing=left,
+            right_bearing=right,
+            arrangement="fixed_fixed",
             loads=[],
         )

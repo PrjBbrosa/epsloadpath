@@ -21,10 +21,10 @@ class MotorBlock(BlockBase):
     @property
     def ports(self) -> list[Port]:
         return [
-            Port(name="torque_Nm", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
-            Port(name="speed_rpm", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
+            Port(name="torque_Nm", direction=PortDirection.IN, quantity=PhysicalQuantity.TORQUE),
+            Port(name="speed_rpm", direction=PortDirection.IN, quantity=PhysicalQuantity.SPEED),
             Port(name="output_torque_Nm", direction=PortDirection.OUT, quantity=PhysicalQuantity.TORQUE),
-            Port(name="output_speed_rpm", direction=PortDirection.OUT, quantity=PhysicalQuantity.SCALAR),
+            Port(name="output_speed_rpm", direction=PortDirection.OUT, quantity=PhysicalQuantity.SPEED),
         ]
 
     def calculate(self, inputs: dict[str, Any]) -> BlockResult:

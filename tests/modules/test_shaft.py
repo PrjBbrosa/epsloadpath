@@ -1,5 +1,6 @@
 import pytest
 from epsloadpath.modules.shaft import ShaftBlock
+from epsloadpath.core.ports import PhysicalQuantity
 from epsloadpath.schemas.inputs import BearingSpec, ShaftLoad, SupportArrangement, TwoBearingSupportConfig
 
 
@@ -9,6 +10,17 @@ def test_shaft_block_has_correct_ports():
     assert "support_config" in block.input_port_names
     assert "left_reaction" in block.output_port_names
     assert "right_reaction" in block.output_port_names
+
+
+def test_shaft_ports_use_config_and_diagnostic_quantities():
+    block = ShaftBlock()
+    ports = {port.name: port for port in block.ports}
+
+    assert ports["loads"].quantity == PhysicalQuantity.SHAFT_LOAD
+    assert ports["support_config"].quantity == PhysicalQuantity.CONFIG
+    assert ports["left_reaction"].quantity == PhysicalQuantity.BEARING_REACTION
+    assert ports["right_reaction"].quantity == PhysicalQuantity.BEARING_REACTION
+    assert ports["checks"].quantity == PhysicalQuantity.DIAGNOSTIC
 
 
 def test_shaft_block_solves_single_load():

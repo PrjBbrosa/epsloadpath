@@ -23,7 +23,7 @@ class WormGearMeshBlock(BlockBase):
     def ports(self) -> list[Port]:
         return [
             Port(name="input_torque_Nm", direction=PortDirection.IN, quantity=PhysicalQuantity.TORQUE),
-            Port(name="params", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
+            Port(name="params", direction=PortDirection.IN, quantity=PhysicalQuantity.CONFIG),
             Port(name="output_torque_Nm", direction=PortDirection.OUT, quantity=PhysicalQuantity.TORQUE),
             Port(name="worm_shaft_load", direction=PortDirection.OUT, quantity=PhysicalQuantity.SHAFT_LOAD),
             Port(name="wheel_shaft_load", direction=PortDirection.OUT, quantity=PhysicalQuantity.SHAFT_LOAD),

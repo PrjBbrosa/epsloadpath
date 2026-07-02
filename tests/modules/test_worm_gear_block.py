@@ -1,6 +1,7 @@
 import math
 import pytest
 from epsloadpath.modules.worm_gear_block import WormGearMeshBlock
+from epsloadpath.core.ports import PhysicalQuantity
 
 
 def test_worm_gear_block_has_correct_ports():
@@ -9,6 +10,13 @@ def test_worm_gear_block_has_correct_ports():
     assert "output_torque_Nm" in block.output_port_names
     assert "worm_shaft_load" in block.output_port_names
     assert "wheel_shaft_load" in block.output_port_names
+
+
+def test_worm_gear_params_port_uses_config_quantity():
+    block = WormGearMeshBlock()
+    ports = {port.name: port for port in block.ports}
+
+    assert ports["params"].quantity == PhysicalQuantity.CONFIG
 
 
 def test_worm_gear_block_calculates_correctly():
