@@ -54,6 +54,23 @@ def test_handle_topology_event_exposes_popup_and_drawer_models():
     assert drawer.block_id == "worm_shaft"
 
 
+def test_handle_topology_event_exposes_dual_pinion_nodes():
+    state = build_initial_state()
+
+    state = handle_topology_event(state, block_id="input_pinion_shaft", click_type="dblclick")
+    drawer = get_active_drawer_model(state)
+
+    assert drawer is not None
+    assert drawer.block_id == "input_pinion_shaft"
+
+    state = handle_topology_event(state, block_id="rack", click_type="click")
+    popup = get_active_popup_model(state)
+
+    assert popup is not None
+    assert popup.block_id == "rack"
+    assert any(field.watch_item and field.watch_item.port_name == "net_travel_force_N" for field in popup.fields)
+
+
 def test_parse_topology_event_args_supports_custom_event_detail_payload():
     assert parse_topology_event_args(
         {"detail": {"blockId": "motor", "clickType": "click"}}

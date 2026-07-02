@@ -2,6 +2,8 @@ from epsloadpath.assemblies.stage1 import calculate_stage1_assembly
 from epsloadpath.ui.presets import build_default_stage1_input
 from epsloadpath.ui.topology_interaction import (
     TopologySelectionState,
+    build_dual_pinion_block_results,
+    build_dual_pinion_result,
     build_drawer_model,
     build_popup_model,
     build_topology_block_values,
@@ -17,6 +19,15 @@ def test_build_topology_block_values_use_metric_and_unit_contract():
 
     assert values["worm_shaft"]["fa_N"] == result.worm_mesh.worm_load.force_x_N
     assert values["wheel_shaft"]["t_out_Nm"] == result.worm_mesh.output_torque_Nm
+
+
+def test_dual_pinion_block_results_cover_new_ids(minimal_dual_pinion_input):
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+    results = build_dual_pinion_block_results(minimal_dual_pinion_input, result)
+
+    for block_id in ["input_pinion_mesh", "input_pinion_shaft", "rack", "assist_pinion_mesh"]:
+        assert block_id in results
+    assert "net_travel_force_N" in results["rack"].outputs
 
 
 def test_build_popup_model_for_bearing_uses_current_result():

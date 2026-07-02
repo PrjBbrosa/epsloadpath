@@ -13,7 +13,14 @@ from pydantic import ValidationError
 from epsloadpath.assemblies.stage1 import calculate_stage1_assembly
 from epsloadpath.assemblies.sweep import WatchItem
 from epsloadpath.core.block import BlockResult
-from epsloadpath.schemas.inputs import Stage1Input, SupportArrangement
+from epsloadpath.schemas.dual_pinion import DualPinionInput, DualPinionResult
+from epsloadpath.schemas.inputs import (
+    BearingSpec,
+    RackConfig,
+    Stage1Input,
+    SupportArrangement,
+    TwoBearingSupportConfig,
+)
 from epsloadpath.schemas.outputs import Stage1Result
 from epsloadpath.ui.presets import build_default_stage1_input
 from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
@@ -21,10 +28,11 @@ from epsloadpath.ui.topology_interaction import (
     DrawerModel,
     PopupModel,
     TopologySelectionState,
-    build_drawer_model,
-    build_popup_model,
-    build_stage1_block_results,
-    build_topology_block_values,
+    build_dual_drawer_model,
+    build_dual_pinion_block_results,
+    build_dual_pinion_result,
+    build_dual_popup_model,
+    build_dual_topology_block_values,
     reduce_topology_event,
 )
 from epsloadpath.ui.viewmodels import (
@@ -329,8 +337,10 @@ class WorkbenchState:
     """工作台状态。"""
 
     input_data: Stage1Input
+    dual_input_data: DualPinionInput
     form_data: dict[str, Any]
     result: Stage1Result | None
+    dual_result: DualPinionResult | None
     view: Stage1WorkbenchView | None
     error_message: str | None
     status_text: str
@@ -403,22 +413,22 @@ def handle_topology_event(state: WorkbenchState, *, block_id: str, click_type: s
 
 def get_active_popup_model(state: WorkbenchState) -> PopupModel | None:
     """解析当前激活 popup。"""
-    if state.result is None:
+    if state.dual_result is None:
         return None
     block_id = state.selection.popup_block_id
     if not block_id:
         return None
-    return build_popup_model(block_id, state.input_data, state.result)
+    return build_dual_popup_model(block_id, state.dual_input_data, state.dual_result)
 
 
 def get_active_drawer_model(state: WorkbenchState) -> DrawerModel | None:
     """解析当前激活 drawer。"""
-    if state.result is None:
+    if state.dual_result is None:
         return None
     block_id = state.selection.drawer_block_id
     if not block_id:
         return None
-    return build_drawer_model(block_id, state.input_data, state.result)
+    return build_dual_drawer_model(block_id, state.dual_input_data, state.dual_result)
 
 
 def pin_watch_item(state: WorkbenchState, item: WatchItem) -> WorkbenchState:
@@ -455,16 +465,20 @@ def _build_computed_state(
     clear_selection: bool = False,
 ) -> WorkbenchState:
     result = calculate_stage1_assembly(input_data)
+    dual_input_data = _build_dual_pinion_input(input_data)
+    dual_result = build_dual_pinion_result(dual_input_data)
     watch_state = _clone_watch_state(previous_state.watch_state) if previous_state is not None else WatchPanelState()
     if previous_state is None or clear_selection:
         selection = TopologySelectionState()
     else:
         selection = previous_state.selection
-    watch_state.refresh(build_stage1_block_results(input_data, result))
+    watch_state.refresh(build_dual_pinion_block_results(dual_input_data, dual_result))
     return WorkbenchState(
         input_data=input_data,
+        dual_input_data=dual_input_data,
         form_data=_serialize_input(input_data),
         result=result,
+        dual_result=dual_result,
         view=build_stage1_workbench_view(result, input_data),
         error_message=None,
         status_text=status_text,
@@ -482,8 +496,10 @@ def _preserve_last_success_state(
 ) -> WorkbenchState:
     return WorkbenchState(
         input_data=previous_state.input_data,
+        dual_input_data=previous_state.dual_input_data,
         form_data=form_data,
         result=previous_state.result,
+        dual_result=previous_state.dual_result,
         view=previous_state.view,
         error_message=error_message,
         status_text=status_text,
@@ -497,9 +513,42 @@ def _clone_watch_state(source: WatchPanelState) -> WatchPanelState:
 
 
 def _build_block_results_for_state(state: WorkbenchState) -> dict[str, BlockResult]:
-    if state.result is None:
+    if state.dual_result is None:
         return {}
-    return build_stage1_block_results(state.input_data, state.result)
+    return build_dual_pinion_block_results(state.dual_input_data, state.dual_result)
+
+
+def _build_dual_pinion_input(input_data: Stage1Input) -> DualPinionInput:
+    """从当前 Stage1 表单输入派生拓扑用双小齿轮输入。"""
+    input_pinion = input_data.helical_mesh.model_copy(
+        update={"torque_input_Nm": 0.0, "rack_mesh_position_u_mm": 50.0}
+    )
+    assist_pinion = input_data.helical_mesh.model_copy(
+        update={"torque_input_Nm": 0.0, "rack_mesh_position_u_mm": 250.0}
+    )
+    input_support = TwoBearingSupportConfig(
+        left_bearing=BearingSpec(name="input_left", position_x_mm=0.0),
+        right_bearing=BearingSpec(name="input_right", position_x_mm=100.0),
+        arrangement=SupportArrangement.LOCATING_FLOATING_LR,
+    )
+    return DualPinionInput(
+        driver_input_torque_Nm=input_data.worm_mesh.torque_input_Nm * 0.5,
+        input_pinion=input_pinion,
+        input_pinion_support=input_support,
+        motor_torque_Nm=input_data.worm_mesh.torque_input_Nm,
+        motor_speed_rpm=0.0,
+        worm_mesh=input_data.worm_mesh,
+        worm_support=input_data.worm_support,
+        assist_pinion=assist_pinion,
+        wheel_support=input_data.wheel_support,
+        rack=RackConfig(
+            support_1_position_u_mm=0.0,
+            support_2_position_u_mm=300.0,
+            tie_rod_left_position_u_mm=-50.0,
+            tie_rod_right_position_u_mm=350.0,
+            tie_rod_split=0.5,
+        ),
+    )
 
 
 def main() -> None:
@@ -570,7 +619,7 @@ def main() -> None:
                 grid_style = "grid-template-columns: minmax(0, 1fr) 360px;" if drawer_model is not None else "grid-template-columns: minmax(0, 1fr);"
                 with ui.element("div").classes("topology-stage").style(grid_style):
                     with ui.element("div").classes("topology-container"):
-                        ui.html(render_topology_html(build_topology_block_values(state.result) if state.result is not None else {}))
+                        ui.html(render_topology_html(build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}))
                         bridge = ui.element("div").style("display:none")
 
                         def _handle_bridge_event(e: Any) -> None:
