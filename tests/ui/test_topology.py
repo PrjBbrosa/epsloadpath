@@ -16,11 +16,12 @@ def _node_box(html: str, node_id: str) -> dict[str, int]:
 
 
 def test_topology_html_contains_all_blocks():
-    """拓扑图 HTML 包含所有 10 个 block 元素。"""
+    """拓扑图 HTML 包含双小齿轮真实交互 block 元素。"""
     html = render_topology_html(block_values={})
     for block_id in [
-        "motor", "worm_shaft", "wheel_shaft", "rack",
-        "worm_mesh", "helical_rack",
+        "motor", "input_pinion_shaft", "input_pinion_mesh",
+        "worm_shaft", "wheel_shaft", "rack",
+        "worm_mesh", "assist_pinion_mesh",
         "brg_worm_L", "brg_worm_R", "brg_wheel_L", "brg_wheel_R",
     ]:
         assert f'data-block="{block_id}"' in html
@@ -43,10 +44,10 @@ def test_topology_html_contains_dual_pinion_structural_nodes():
 
 
 def test_topology_html_structural_nodes_do_not_bind_block_interaction():
-    """新增结构节点只出现在 data-node，不应进入 data-block 交互集合。"""
+    """非计算结构节点只出现在 data-node，不应进入 data-block 交互集合。"""
     html = render_topology_html(block_values={})
     assert 'data-node="input_pinion_shaft"' in html
-    assert 'data-block="input_pinion_shaft"' not in html
+    assert 'data-block="input_pinion_shaft"' in html
     assert 'data-node="left_tie_rod"' in html
     assert 'data-block="left_tie_rod"' not in html
 
@@ -73,9 +74,19 @@ def test_topology_html_renders_mesh_as_dedicated_component():
     """啮合位置应使用独立 mesh 组件，而不是普通矩形卡片。"""
     html = render_topology_html(block_values={})
     assert 'data-block="worm_mesh"' in html
-    assert 'data-block="helical_rack"' in html
+    assert 'data-block="assist_pinion_mesh"' in html
+    assert 'data-block="input_pinion_mesh"' in html
     assert 'data-node="input_rack_mesh"' in html
     assert "border-top:1px solid #cc0000" in html
+
+
+def test_left_path_and_rack_are_interactive():
+    """输入小齿轮路径和齿条应是真实可交互 block。"""
+    html = render_topology_html(block_values={})
+
+    assert 'data-block="input_pinion_mesh"' in html
+    assert 'data-block="input_pinion_shaft"' in html
+    assert 'data-block="rack"' in html
 
 
 def test_topology_html_keeps_clear_gap_between_input_shaft_and_mesh():

@@ -7,7 +7,7 @@
 - 右侧: 电机助力路径
 - 底部: 齿条、拉杆、预紧衬套
 
-底层计算链仍沿用现有 Stage1 block id。
+拓扑交互层使用 dual_pinion_graph 的真实 block id。
 """
 
 from __future__ import annotations
@@ -350,13 +350,20 @@ def render_topology_html(block_values: dict[str, dict[str, Any]]) -> str:
         _render_connections(),
     ]
 
-    # ── 左侧输入路径：纯示意节点 ──
+    # ── 左侧输入路径：输入小齿轮轴与啮合为真实可交互 block ──
     parts.append(_render_bearing("input_brg_upper", "BRG·U", *_INPUT_BRG_U, fix=True))
     parts.append(_render_bearing("input_brg_lower", "BRG·L", *_INPUT_BRG_L, fix=False))
     parts.append(
-        _render_card("input_pinion_shaft", "输入小齿轮轴", "", *_INPUT_SHAFT, vertical=True)
+        _render_card(
+            "input_pinion_shaft", "输入小齿轮轴", "", *_INPUT_SHAFT,
+            block_id="input_pinion_shaft",
+            values=block_values.get("input_pinion_shaft"),
+            vertical=True,
+        )
     )
-    parts.append(_render_mesh("input_rack_mesh", "齿轮齿条啮合", *_INPUT_MESH))
+    parts.append(
+        _render_mesh("input_rack_mesh", "齿轮齿条啮合", *_INPUT_MESH, block_id="input_pinion_mesh")
+    )
 
     # ── 右侧助力路径：沿用现有 Stage1 block id ──
     parts.append(
@@ -393,12 +400,14 @@ def render_topology_html(block_values: dict[str, dict[str, Any]]) -> str:
         _render_bearing("brg_wheel_R", "BRG·R", *_BRG_WHEEL_R, fix=False, block_id="brg_wheel_R")
     )
     parts.append(
-        _render_mesh("helical_rack", "齿轮齿条啮合", *_HELICAL_MESH, block_id="helical_rack")
+        _render_mesh("assist_pinion_mesh", "齿轮齿条啮合", *_HELICAL_MESH, block_id="assist_pinion_mesh")
     )
 
     # ── 底部输出结构 ──
     parts.append(_render_card("left_tie_rod", "左拉杆", "", *_TIE_ROD_L))
-    parts.append(_render_card("rack", "齿条", "RACK", *_RACK, block_id="rack"))
+    parts.append(
+        _render_card("rack", "齿条", "RACK", *_RACK, block_id="rack", values=block_values.get("rack"))
+    )
     parts.append(_render_card("right_tie_rod", "右拉杆", "", *_TIE_ROD_R))
     parts.append(_render_card("rack_preload_left", "预紧衬套", "", *_PRELOAD_L))
     parts.append(_render_card("rack_preload_right", "预紧衬套", "", *_PRELOAD_R))
