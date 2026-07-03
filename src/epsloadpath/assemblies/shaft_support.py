@@ -2,6 +2,7 @@
 
 from epsloadpath.core.errors import UnsupportedConfigurationError
 from epsloadpath.core.tracing import TraceStep
+from epsloadpath.assemblies.two_support import solve_two_support_reactions
 from epsloadpath.schemas.inputs import BearingSpec, ShaftLoad, SupportArrangement
 from epsloadpath.schemas.outputs import BearingReaction, SupportSolveResult
 
@@ -81,13 +82,18 @@ def _solve_radial_reactions(
       Σ(F_i × arm_i) + Σ(M_i) + R_right × span = 0
     其中 M_i 是齿面力径向偏移产生的附加集中弯矩。
     """
-    total_force_N = sum(getattr(load, field_name) for load in loads)
-    total_moment_Nmm = sum(getattr(load, field_name) * (load.position_x_mm - left_x_mm) for load in loads)
-    # 加入集中弯矩贡献
-    if moment_field_name is not None:
-        total_moment_Nmm += sum(getattr(load, moment_field_name) for load in loads)
-    right_reaction_N = -total_moment_Nmm / span_mm
-    left_reaction_N = -total_force_N - right_reaction_N
+    point_loads = [(load.position_x_mm, getattr(load, field_name)) for load in loads]
+    point_moments_Nmm = (
+        [getattr(load, moment_field_name) for load in loads]
+        if moment_field_name is not None
+        else None
+    )
+    left_reaction_N, right_reaction_N, _, _ = solve_two_support_reactions(
+        support_1_position_mm=left_x_mm,
+        support_2_position_mm=left_x_mm + span_mm,
+        point_loads=point_loads,
+        point_moments_Nmm=point_moments_Nmm,
+    )
     return left_reaction_N, right_reaction_N
 
 

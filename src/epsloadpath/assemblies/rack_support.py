@@ -1,5 +1,6 @@
 """齿条两支承 V/W 向反力求解。"""
 
+from epsloadpath.assemblies.two_support import solve_two_support_reactions
 from epsloadpath.schemas.inputs import RackLoad
 
 
@@ -13,17 +14,11 @@ def solve_two_support_reaction(
 
     返回 (R1, R2, residual_F, residual_M)。
     """
-    span_mm = support_2_position_u_mm - support_1_position_u_mm
-    if span_mm == 0.0:
+    if support_2_position_u_mm - support_1_position_u_mm == 0.0:
         raise ValueError("齿条支承位置不能重合")
 
-    total_force_N = sum(getattr(load, field_name) for load in loads)
-    total_moment_Nmm = sum(
-        getattr(load, field_name) * (load.position_u_mm - support_1_position_u_mm)
-        for load in loads
+    return solve_two_support_reactions(
+        support_1_position_mm=support_1_position_u_mm,
+        support_2_position_mm=support_2_position_u_mm,
+        point_loads=[(load.position_u_mm, getattr(load, field_name)) for load in loads],
     )
-    support_2_reaction_N = -total_moment_Nmm / span_mm
-    support_1_reaction_N = -total_force_N - support_2_reaction_N
-    residual_force_N = support_1_reaction_N + support_2_reaction_N + total_force_N
-    residual_moment_Nmm = support_2_reaction_N * span_mm + total_moment_Nmm
-    return support_1_reaction_N, support_2_reaction_N, residual_force_N, residual_moment_Nmm
