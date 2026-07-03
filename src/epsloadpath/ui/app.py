@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 import logging
 import os
+import tempfile
 from typing import Any, Callable, Iterable, Sequence
 
 from pydantic import ValidationError
@@ -551,12 +552,36 @@ def _build_dual_pinion_input(input_data: Stage1Input) -> DualPinionInput:
     )
 
 
-def main() -> None:
-    """启动 NiceGUI 工作台。"""
-    os.environ.setdefault("MPLCONFIGDIR", "/tmp/epsloadpath-mpl")
-    os.environ.setdefault("XDG_CACHE_HOME", "/tmp/epsloadpath-cache")
+_APP_TITLE = "EPS Stage1 Workbench"
+
+
+def _prepare_cache_env() -> tuple[str, str]:
+    """在系统临时目录下准备 matplotlib/缓存目录并写入环境变量（Win/Mac 通用）。"""
+    tmp_root = tempfile.gettempdir()
+    mpl_dir = os.path.join(tmp_root, "epsloadpath-mpl")
+    cache_dir = os.path.join(tmp_root, "epsloadpath-cache")
+    os.environ.setdefault("MPLCONFIGDIR", mpl_dir)
+    os.environ.setdefault("XDG_CACHE_HOME", cache_dir)
     os.makedirs(os.environ["MPLCONFIGDIR"], exist_ok=True)
     os.makedirs(os.environ["XDG_CACHE_HOME"], exist_ok=True)
+    return os.environ["MPLCONFIGDIR"], os.environ["XDG_CACHE_HOME"]
+
+
+def _run_kwargs(native: bool) -> dict[str, Any]:
+    """构造 ui.run 参数：native 桌面窗口 或 本地 Web（show=False，等同旧行为）。"""
+    kwargs: dict[str, Any] = {"title": _APP_TITLE, "reload": False}
+    if native:
+        # native 模式经 pywebview 弹原生窗口，自动挑空闲端口，无需 host/show
+        kwargs["native"] = True
+    else:
+        kwargs["host"] = "127.0.0.1"
+        kwargs["show"] = False
+    return kwargs
+
+
+def main(*, native: bool = False) -> None:
+    """启动 NiceGUI 工作台。native=True 时以独立桌面窗口运行（打包场景）。"""
+    _prepare_cache_env()
 
     try:
         from nicegui import ui
@@ -647,12 +672,7 @@ def main() -> None:
                     _render_modules(ui, state.view.modules)
                     _render_detail_sections(ui, state.view.detail_sections, state.error_message)
 
-    ui.run(
-        title="EPS Stage1 Workbench",
-        host="127.0.0.1",
-        reload=False,
-        show=False,
-    )
+    ui.run(**_run_kwargs(native))
 
 
 def _render_popup(ui: Any, popup: PopupModel, on_pin: Callable[[WatchItem], None]) -> None:
