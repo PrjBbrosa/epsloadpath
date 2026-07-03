@@ -1,12 +1,14 @@
 from epsloadpath.assemblies.stage1 import calculate_stage1_assembly
 from epsloadpath.ui.presets import build_default_stage1_input
 from epsloadpath.ui.topology_interaction import (
+    SELECTABLE_BLOCKS,
     TopologySelectionState,
     build_dual_pinion_block_results,
     build_dual_pinion_result,
     build_drawer_model,
     build_popup_model,
     build_topology_block_values,
+    reduce_selection,
     reduce_topology_event,
 )
 
@@ -130,3 +132,74 @@ def test_reduce_topology_event_ignores_structural_nodes():
     next_state = reduce_topology_event(state, block_id="input_pinion_shaft", click_type="click")
 
     assert next_state == state
+
+
+def test_selectable_blocks_cover_compute_and_reaction_nodes():
+    compute_blocks = {
+        "driver_input",
+        "motor",
+        "worm_mesh",
+        "worm_shaft",
+        "wheel_shaft",
+        "input_pinion_mesh",
+        "input_pinion_shaft",
+        "assist_pinion_mesh",
+        "rack",
+    }
+    reaction_nodes = {
+        "brg_worm_L",
+        "brg_worm_R",
+        "brg_wheel_L",
+        "brg_wheel_R",
+        "input_brg_upper",
+        "input_brg_lower",
+    }
+    structural_nodes = {
+        "left_tie_rod",
+        "right_tie_rod",
+        "rack_preload_left",
+        "rack_preload_right",
+    }
+
+    assert SELECTABLE_BLOCKS == compute_blocks | reaction_nodes
+    assert SELECTABLE_BLOCKS.isdisjoint(structural_nodes)
+
+
+def test_reduce_selection_click_selects_and_toggles():
+    state = TopologySelectionState()
+
+    selected = reduce_selection(state, block_id="motor", click_type="click")
+    toggled = reduce_selection(selected, block_id="motor", click_type="click")
+    switched = reduce_selection(selected, block_id="rack", click_type="click")
+
+    assert selected.selected_block_id == "motor"
+    assert selected.popup_block_id is None
+    assert selected.drawer_block_id is None
+    assert toggled.selected_block_id is None
+    assert switched.selected_block_id == "rack"
+
+
+def test_reduce_selection_background_clears():
+    state = TopologySelectionState(
+        selected_block_id="motor",
+        popup_block_id="motor",
+        drawer_block_id="worm_shaft",
+    )
+
+    next_state = reduce_selection(state, block_id="", click_type="background")
+
+    assert next_state == TopologySelectionState()
+
+
+def test_reduce_selection_ignores_non_selectable_and_dblclick():
+    state = TopologySelectionState(
+        selected_block_id="motor",
+        popup_block_id="motor",
+        drawer_block_id="worm_shaft",
+    )
+
+    non_selectable_state = reduce_selection(state, block_id="left_tie_rod", click_type="click")
+    dblclick_state = reduce_selection(state, block_id="rack", click_type="dblclick")
+
+    assert non_selectable_state == state
+    assert dblclick_state == state

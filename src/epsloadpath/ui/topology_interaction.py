@@ -37,6 +37,26 @@ POPUP_BLOCKS = {
     "brg_wheel_R",
 }
 
+SELECTABLE_BLOCKS: frozenset[str] = frozenset(
+    {
+        "driver_input",
+        "motor",
+        "worm_mesh",
+        "worm_shaft",
+        "wheel_shaft",
+        "input_pinion_mesh",
+        "input_pinion_shaft",
+        "assist_pinion_mesh",
+        "rack",
+        "brg_worm_L",
+        "brg_worm_R",
+        "brg_wheel_L",
+        "brg_wheel_R",
+        "input_brg_upper",
+        "input_brg_lower",
+    }
+)
+
 STAGE1_DETAIL_BLOCKS = {"worm_mesh", "helical_rack", "worm_shaft", "wheel_shaft"}
 DETAIL_BLOCKS = STAGE1_DETAIL_BLOCKS | {
     "input_pinion_mesh",
@@ -123,6 +143,7 @@ class DrawerModel:
 class TopologySelectionState:
     """拓扑当前选中状态。"""
 
+    selected_block_id: str | None = None
     popup_block_id: str | None = None
     drawer_block_id: str | None = None
 
@@ -589,6 +610,22 @@ def reduce_topology_event(
         if state.drawer_block_id == block_id:
             return TopologySelectionState()
         return TopologySelectionState(drawer_block_id=block_id)
+    return state
+
+
+def reduce_selection(
+    state: TopologySelectionState,
+    *,
+    block_id: str,
+    click_type: str,
+) -> TopologySelectionState:
+    """根据拓扑点击事件更新单一选中状态。"""
+    if click_type == "background":
+        return TopologySelectionState()
+    if click_type == "click" and block_id in SELECTABLE_BLOCKS:
+        if state.selected_block_id == block_id:
+            return TopologySelectionState()
+        return TopologySelectionState(selected_block_id=block_id)
     return state
 
 
