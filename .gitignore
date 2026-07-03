@@ -4,8 +4,6 @@ __pycache__/
 .superpowers/
 .idea/
 *.egg-info/
-.DS_Store
-.venv/
 
 # 打包产物与构建环境
 /build/
