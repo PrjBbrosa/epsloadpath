@@ -23,6 +23,20 @@ def _run(force_x_N: float, force_y_N: float, force_z_N: float, speed_rpm: float 
     return block.calculate(inputs).outputs
 
 
+def _run_with(designation: str, fx: float, fy: float, fz: float):
+    block = BearingBlock()
+    inputs = {
+        "reaction": BearingReaction(
+            name="brg",
+            force_x_N=fx,
+            force_y_N=fy,
+            force_z_N=fz,
+        ),
+        "config": {"designation": designation},
+    }
+    return block.calculate(inputs).outputs
+
+
 def test_bearing_ports_use_specific_quantities():
     ports = {port.name: port.quantity for port in BearingBlock().ports}
 
@@ -67,3 +81,24 @@ def test_no_speed_no_l10h():
     out = _run(0.0, 0.0, 1000.0)
 
     assert out["L10h"] is None
+
+
+def test_roller_pure_axial_warns_out_of_range():
+    """NU 型无挡边不承受轴向力，纯轴向载荷必须报警。"""
+    out = _run_with("NU205", fx=2000.0, fy=0.0, fz=0.0)
+
+    assert any("轴向" in warning for warning in out["checks"]["warnings"])
+
+
+def test_roller_combined_load_still_warns_on_axial():
+    """联合载荷下 Fa 贡献可能为 0，也必须提示适用范围。"""
+    out = _run_with("NU205", fx=2000.0, fy=0.0, fz=50.0)
+
+    assert any("轴向" in warning for warning in out["checks"]["warnings"])
+
+
+def test_zero_load_case_is_labeled():
+    out = _run_with("_test_ball", fx=0.0, fy=0.0, fz=0.0)
+
+    assert out["checks"]["load_case"] == "无载"
+    assert any("零载荷" in warning for warning in out["checks"]["warnings"])

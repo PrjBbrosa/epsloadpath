@@ -73,10 +73,22 @@ class BearingBlock(BlockBase):
             L10h = 1e6 / (60.0 * speed_rpm) * L10_Mrev
 
         warnings: list[str] = []
+        if not bearing_data.axial_capable and axial_force_N > 0.0:
+            warnings.append("该轴承不承受轴向载荷，当前轴向力超出适用范围")
         if S0 < s0_min:
             warnings.append(f"静安全 S0={S0:.2f} 低于阈值 {s0_min}")
         if speed_rpm is not None and speed_rpm > bearing_data.limiting_speed_rpm:
             warnings.append(f"转速 {speed_rpm} rpm 超过极限 {bearing_data.limiting_speed_rpm} rpm")
+        checks = {
+            "warnings": warnings,
+            "Fr_N": radial_force_N,
+            "Fa_N": axial_force_N,
+            "e": e,
+            "Y": Y,
+        }
+        if P0_N <= 0.0:
+            checks["load_case"] = "无载"
+            warnings.append("零载荷工况，静安全和寿命按无穷大处理")
 
         return BlockResult(
             outputs={
@@ -85,13 +97,7 @@ class BearingBlock(BlockBase):
                 "S0": S0,
                 "L10_Mrev": L10_Mrev,
                 "L10h": L10h,
-                "checks": {
-                    "warnings": warnings,
-                    "Fr_N": radial_force_N,
-                    "Fa_N": axial_force_N,
-                    "e": e,
-                    "Y": Y,
-                },
+                "checks": checks,
             },
             assumptions=[
                 f"ISO 281 当量载荷，轴承类型={bearing_data.type}",
