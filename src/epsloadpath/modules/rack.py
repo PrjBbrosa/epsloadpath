@@ -28,7 +28,12 @@ class RackBlock(BlockBase):
     def ports(self) -> list[Port]:
         quantity = PhysicalQuantity
         return [
-            Port(name="loads", direction=PortDirection.IN, quantity=quantity.RACK_LOAD),
+            Port(
+                name="loads",
+                direction=PortDirection.IN,
+                quantity=quantity.RACK_LOAD,
+                allow_multiple=True,
+            ),
             Port(name="road_load_N", direction=PortDirection.IN, quantity=quantity.FORCE),
             Port(name="config", direction=PortDirection.IN, quantity=quantity.CONFIG),
             Port(name="net_travel_force_N", direction=PortDirection.OUT, quantity=quantity.FORCE),

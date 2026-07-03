@@ -55,3 +55,9 @@ def test_diagnostic_ports_do_not_connect():
     diagnostic_in = Port(name="checks_view", direction=PortDirection.IN, quantity=PhysicalQuantity.DIAGNOSTIC)
 
     assert not diagnostic_out.can_connect_to(diagnostic_in)
+
+
+def test_port_allow_multiple_defaults_false():
+    port = Port(name="torque_Nm", direction=PortDirection.IN, quantity=PhysicalQuantity.TORQUE)
+
+    assert port.allow_multiple is False

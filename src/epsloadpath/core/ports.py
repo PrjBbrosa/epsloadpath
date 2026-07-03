@@ -32,6 +32,7 @@ class Port(BaseModel):
     name: str
     direction: PortDirection
     quantity: PhysicalQuantity
+    allow_multiple: bool = False
 
     def can_connect_to(self, other: "Port") -> bool:
         """判断此端口能否连接到另一端口。"""

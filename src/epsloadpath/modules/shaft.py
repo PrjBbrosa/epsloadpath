@@ -22,7 +22,12 @@ class ShaftBlock(BlockBase):
     @property
     def ports(self) -> list[Port]:
         return [
-            Port(name="loads", direction=PortDirection.IN, quantity=PhysicalQuantity.SHAFT_LOAD),
+            Port(
+                name="loads",
+                direction=PortDirection.IN,
+                quantity=PhysicalQuantity.SHAFT_LOAD,
+                allow_multiple=True,
+            ),
             Port(name="support_config", direction=PortDirection.IN, quantity=PhysicalQuantity.CONFIG),
             Port(name="left_reaction", direction=PortDirection.OUT, quantity=PhysicalQuantity.BEARING_REACTION),
             Port(name="right_reaction", direction=PortDirection.OUT, quantity=PhysicalQuantity.BEARING_REACTION),

@@ -42,7 +42,7 @@ class SumListBlock(BlockBase):
     @property
     def ports(self) -> list[Port]:
         return [
-            Port(name="values_in", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR),
+            Port(name="values_in", direction=PortDirection.IN, quantity=PhysicalQuantity.SCALAR, allow_multiple=True),
             Port(name="total_out", direction=PortDirection.OUT, quantity=PhysicalQuantity.SCALAR),
         ]
 
@@ -99,6 +99,40 @@ class SpeedSinkBlock(BlockBase):
 
     def calculate(self, inputs: dict[str, Any]) -> BlockResult:
         return BlockResult(outputs={"speed_rpm": inputs["speed_rpm"]})
+
+
+class ForceSourceBlock(BlockBase):
+    """输出测试力信号。"""
+
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="force_source", version="0.1", description="测试力源")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [
+            Port(name="out", direction=PortDirection.OUT, quantity=PhysicalQuantity.FORCE),
+        ]
+
+    def calculate(self, inputs: dict[str, Any]) -> BlockResult:
+        return BlockResult(outputs={"out": 1.0})
+
+
+class LoadListSinkBlock(BlockBase):
+    """接收多路力信号。"""
+
+    @property
+    def meta(self) -> BlockMeta:
+        return BlockMeta(name="load_sink", version="0.1", description="测试多路载荷汇")
+
+    @property
+    def ports(self) -> list[Port]:
+        return [
+            Port(name="loads", direction=PortDirection.IN, quantity=PhysicalQuantity.FORCE, allow_multiple=True),
+        ]
+
+    def calculate(self, inputs: dict[str, Any]) -> BlockResult:
+        return BlockResult(outputs={"n_loads": len(inputs["loads"])})
 
 
 # ---------------------------------------------------------------------------
@@ -202,3 +236,87 @@ def test_add_connection_accepts_matching_type():
         to_block="sink",
         to_port="speed_rpm",
     ))
+
+
+def test_repeated_execute_is_idempotent():
+    graph = AssemblyGraph()
+    graph.add_block("src", ForceSourceBlock())
+    graph.add_block("sink", LoadListSinkBlock())
+    graph.add_connection(Connection(
+        from_block="src",
+        from_port="out",
+        to_block="sink",
+        to_port="loads",
+        merge_as_list=True,
+    ))
+    static_loads = [99.0]
+    graph.set_input("sink", "loads", static_loads)
+
+    first = graph.execute()["sink"].outputs["n_loads"]
+    second = graph.execute()["sink"].outputs["n_loads"]
+
+    assert first == second == 2
+    assert static_loads == [99.0]
+
+
+def test_connection_to_unregistered_block_fails_fast():
+    graph = AssemblyGraph()
+    graph.add_block("src", ForceSourceBlock())
+
+    with pytest.raises(PortMismatchError, match="未注册"):
+        graph.add_connection(Connection(
+            from_block="src",
+            from_port="out",
+            to_block="typo_sink",
+            to_port="loads",
+        ))
+
+
+def test_merge_requires_allow_multiple_port():
+    graph = AssemblyGraph()
+    graph.add_block("src", SpeedSourceBlock())
+    graph.add_block("sink", SpeedSinkBlock())
+
+    with pytest.raises(PortMismatchError, match="allow_multiple"):
+        graph.add_connection(Connection(
+            from_block="src",
+            from_port="speed_rpm",
+            to_block="sink",
+            to_port="speed_rpm",
+            merge_as_list=True,
+        ))
+
+
+def test_multi_port_requires_merge_flag():
+    graph = AssemblyGraph()
+    graph.add_block("src", ForceSourceBlock())
+    graph.add_block("sink", LoadListSinkBlock())
+
+    with pytest.raises(PortMismatchError, match="merge_as_list"):
+        graph.add_connection(Connection(
+            from_block="src",
+            from_port="out",
+            to_block="sink",
+            to_port="loads",
+        ))
+
+
+def test_single_port_rejects_second_connection():
+    graph = AssemblyGraph()
+    graph.add_block("src1", SpeedSourceBlock())
+    graph.add_block("src2", SpeedSourceBlock())
+    graph.add_block("sink", SpeedSinkBlock())
+    graph.add_connection(Connection(
+        from_block="src1",
+        from_port="speed_rpm",
+        to_block="sink",
+        to_port="speed_rpm",
+    ))
+
+    with pytest.raises(PortMismatchError, match="已有连接"):
+        graph.add_connection(Connection(
+            from_block="src2",
+            from_port="speed_rpm",
+            to_block="sink",
+            to_port="speed_rpm",
+        ))

@@ -35,8 +35,10 @@ class AssemblyGraph:
 
     def _validate_connection(self, connection: Connection) -> None:
         """校验两端已注册 block 的端口兼容性。"""
-        if connection.from_block not in self._blocks or connection.to_block not in self._blocks:
-            return
+        if connection.from_block not in self._blocks:
+            raise PortMismatchError(f"连接起点 block 未注册: {connection.from_block}")
+        if connection.to_block not in self._blocks:
+            raise PortMismatchError(f"连接终点 block 未注册: {connection.to_block}")
 
         from_block = self._blocks[connection.from_block]
         to_block = self._blocks[connection.to_block]
@@ -63,6 +65,26 @@ class AssemblyGraph:
                 f"{connection.from_block}.{connection.from_port}({from_port.quantity}) -> "
                 f"{connection.to_block}.{connection.to_port}({to_port.quantity})"
             )
+        if connection.merge_as_list and not to_port.allow_multiple:
+            raise PortMismatchError(
+                "merge_as_list 只能连接到 allow_multiple=True 的目标端口: "
+                f"{connection.to_block}.{connection.to_port}"
+            )
+        if to_port.allow_multiple and not connection.merge_as_list:
+            raise PortMismatchError(
+                "allow_multiple=True 的目标端口必须使用 merge_as_list=True: "
+                f"{connection.to_block}.{connection.to_port}"
+            )
+        if not to_port.allow_multiple:
+            for existing in self._connections:
+                if (
+                    existing.to_block == connection.to_block
+                    and existing.to_port == connection.to_port
+                ):
+                    raise PortMismatchError(
+                        "目标端口已有连接，非多路端口不能重复连接: "
+                        f"{connection.to_block}.{connection.to_port}"
+                    )
 
     def set_input(self, block_id: str, port_name: str, value: Any) -> None:
         """设置静态输入（不来自其他 block 的值）。"""
@@ -75,7 +97,10 @@ class AssemblyGraph:
 
         for block_id in order:
             block = self._blocks[block_id]
-            inputs = dict(self._static_inputs.get(block_id, {}))
+            inputs = {
+                name: list(value) if isinstance(value, list) else value
+                for name, value in self._static_inputs.get(block_id, {}).items()
+            }
 
             # 从已执行的上游 block 获取输入
             for conn in self._connections:
