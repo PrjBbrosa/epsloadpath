@@ -20,8 +20,13 @@
     }
   ],
   "limiting_speed_rpm": 14000,
+  "axial_capable": true,
   "source": "合成测试数据（非真实产品）",
   "applicable_range": "仅用于单元测试",
+  "interpolation_rule": "按 fa_over_c0 对 e 和 Y 线性插值，超出表格范围时夹取端点",
   "review_status": "test-fixture",
-  "revision": "2026-07-03"
+  "revision": "2026-07-03",
+  "changelog": [
+    "2026-07-03: 建库（合成测试数据）"
+  ]
 }

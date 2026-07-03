@@ -35,8 +35,13 @@
     }
   ],
   "limiting_speed_rpm": 14000,
+  "axial_capable": true,
   "source": "SKF 通用样本（占位，需工程审核）",
   "applicable_range": "室温，纯径向/联合载荷",
+  "interpolation_rule": "按 fa_over_c0 对 e 和 Y 线性插值，超出表格范围时夹取端点",
   "review_status": "draft",
-  "revision": "2026-07-03"
+  "revision": "2026-07-03",
+  "changelog": [
+    "2026-07-03: 建库（SKF 通用样本占位，待工程审核）"
+  ]
 }
