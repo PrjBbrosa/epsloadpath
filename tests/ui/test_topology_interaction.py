@@ -38,6 +38,31 @@ def test_dual_pinion_block_results_cover_new_ids(minimal_dual_pinion_input):
     assert "net_travel_force_N" in results["rack"].outputs
 
 
+def test_summary_model_one_entry_per_compute_block(minimal_dual_pinion_input):
+    from epsloadpath.ui.topology_interaction import build_summary_model
+
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+    entries = build_summary_model(minimal_dual_pinion_input, result)
+    ids = [entry.block_id for entry in entries]
+
+    assert ids == [
+        "driver_input",
+        "input_pinion_mesh",
+        "input_pinion_shaft",
+        "motor",
+        "worm_mesh",
+        "worm_shaft",
+        "wheel_shaft",
+        "assist_pinion_mesh",
+        "rack",
+    ]
+    assert "rack" in ids and "worm_mesh" in ids
+    assert len(ids) == len(set(ids))
+    rack_entry = next(entry for entry in entries if entry.block_id == "rack")
+    assert rack_entry.headline_label == "F_net"
+    assert rack_entry.headline_unit == "N"
+
+
 def test_build_popup_model_for_bearing_uses_current_result():
     input_data = build_default_stage1_input()
     result = calculate_stage1_assembly(input_data)

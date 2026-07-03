@@ -99,7 +99,7 @@ POPUP_ANCHORS: dict[str, tuple[int, int]] = {
     "brg_wheel_R": (820, 496),
 }
 
-DUAL_BLOCK_IDS = [
+_SUMMARY_ORDER = (
     "driver_input",
     "input_pinion_mesh",
     "input_pinion_shaft",
@@ -109,7 +109,9 @@ DUAL_BLOCK_IDS = [
     "wheel_shaft",
     "assist_pinion_mesh",
     "rack",
-]
+)
+
+DUAL_BLOCK_IDS = list(_SUMMARY_ORDER)
 
 
 @dataclass(slots=True)
@@ -163,6 +165,18 @@ class DetailModel:
     content: DrawerContent | None = None
     output_rows: list[DrawerOutputRow] = field(default_factory=list)
     source_note: str | None = None
+
+
+@dataclass(slots=True)
+class SummaryEntry:
+    """右侧空闲态摘要卡片的一条概览数据。"""
+
+    block_id: str
+    title: str
+    headline_label: str
+    headline_value: float
+    headline_unit: str
+    has_warning: bool = False
 
 
 @dataclass(slots=True)
@@ -323,6 +337,30 @@ def build_dual_pinion_block_results(
     if isinstance(result, dict):
         return dict(result)
     return {block_id: getattr(result, block_id) for block_id in DUAL_BLOCK_IDS}
+
+
+def build_summary_model(
+    input_data: DualPinionInput,
+    result: DualPinionResult | dict[str, BlockResult],
+) -> list[SummaryEntry]:
+    """按载荷路径构建右侧空闲态摘要卡片模型。"""
+    block_results = build_dual_pinion_block_results(input_data, result)
+    entries: list[SummaryEntry] = []
+    for block_id in _SUMMARY_ORDER:
+        block_result = block_results[block_id]
+        headline = key_metrics_for_block(block_id, block_result.outputs)[0]
+        checks = block_result.outputs.get("checks")
+        entries.append(
+            SummaryEntry(
+                block_id=block_id,
+                title=BLOCK_TITLES.get(block_id, block_id),
+                headline_label=headline.label,
+                headline_value=headline.value,
+                headline_unit=headline.unit,
+                has_warning=bool(isinstance(checks, dict) and checks.get("warnings")),
+            )
+        )
+    return entries
 
 
 def build_dual_pinion_static_inputs(input_data: DualPinionInput) -> dict[str, dict[str, object]]:
