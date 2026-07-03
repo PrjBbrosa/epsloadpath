@@ -19,6 +19,7 @@ from epsloadpath.schemas.dual_pinion import DualPinionInput, DualPinionResult
 from epsloadpath.schemas.inputs import Stage1Input
 from epsloadpath.schemas.outputs import Stage1Result
 from epsloadpath.ui.detail_drawer import DrawerContent, build_drawer_content
+from epsloadpath.ui.detail_metrics import key_metrics_for_block
 
 
 BEARING_WATCH_MAP: dict[str, tuple[str, str]] = {
@@ -26,6 +27,17 @@ BEARING_WATCH_MAP: dict[str, tuple[str, str]] = {
     "brg_worm_R": ("worm_shaft", "right_reaction"),
     "brg_wheel_L": ("wheel_shaft", "left_reaction"),
     "brg_wheel_R": ("wheel_shaft", "right_reaction"),
+    "input_brg_upper": ("input_pinion_shaft", "left_reaction"),
+    "input_brg_lower": ("input_pinion_shaft", "right_reaction"),
+}
+
+_REACTION_NODE_SUPPORT: dict[str, tuple[str, bool]] = {
+    "brg_worm_L": ("worm_support", True),
+    "brg_worm_R": ("worm_support", False),
+    "brg_wheel_L": ("wheel_support", True),
+    "brg_wheel_R": ("wheel_support", False),
+    "input_brg_upper": ("input_pinion_support", True),
+    "input_brg_lower": ("input_pinion_support", False),
 }
 
 POPUP_BLOCKS = {
@@ -66,6 +78,7 @@ DETAIL_BLOCKS = STAGE1_DETAIL_BLOCKS | {
 }
 
 BLOCK_TITLES = {
+    "driver_input": "输入驱动",
     "motor": "电机",
     "worm_mesh": "蜗杆蜗轮副",
     "helical_rack": "助力齿轮齿条啮合",
@@ -137,6 +150,19 @@ class DrawerModel:
     title: str
     content: DrawerContent
     output_rows: list[DrawerOutputRow] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class DetailModel:
+    """统一详情视图模型，合并关键量、抽屉内容和 Pin 接线。"""
+
+    block_id: str
+    title: str
+    is_reaction_node: bool
+    key_metrics: list[PopupField] = field(default_factory=list)
+    content: DrawerContent | None = None
+    output_rows: list[DrawerOutputRow] = field(default_factory=list)
+    source_note: str | None = None
 
 
 @dataclass(slots=True)
@@ -590,6 +616,95 @@ def build_dual_drawer_model(
         title=BLOCK_TITLES.get(block_id, block_id),
         content=content,
         output_rows=_build_drawer_output_rows(block_id, current_result),
+    )
+
+
+def build_dual_detail_model(
+    block_id: str,
+    input_data: DualPinionInput,
+    result: DualPinionResult | dict[str, BlockResult],
+) -> DetailModel | None:
+    """基于双小齿轮结果构建统一详情模型。"""
+    if block_id not in SELECTABLE_BLOCKS:
+        return None
+
+    if block_id in _REACTION_NODE_SUPPORT:
+        return _build_dual_reaction_detail_model(block_id, input_data, result)
+
+    block_results = build_dual_pinion_block_results(input_data, result)
+    current_result = block_results[block_id]
+    key_metrics = [
+        PopupField(
+            label=metric.label,
+            raw_value=metric.value,
+            unit=metric.unit,
+            watch_item=(
+                WatchItem(block_id, metric.watch_port, metric.watch_sub, f"{block_id}.{metric.label}")
+                if metric.watch_port is not None
+                else None
+            ),
+        )
+        for metric in key_metrics_for_block(block_id, current_result.outputs)
+    ]
+    drawer = build_dual_drawer_model(block_id, input_data, result)
+    return DetailModel(
+        block_id=block_id,
+        title=BLOCK_TITLES.get(block_id, block_id),
+        is_reaction_node=False,
+        key_metrics=key_metrics,
+        content=drawer.content if drawer is not None else None,
+        output_rows=drawer.output_rows if drawer is not None else [],
+    )
+
+
+def build_bearing_fix_flags(input_data: DualPinionInput) -> dict[str, bool]:
+    """按支承布置推导各轴承节点是否为 FIX。"""
+    flags: dict[str, bool] = {}
+    for block_id, (support_name, is_left) in _REACTION_NODE_SUPPORT.items():
+        support = getattr(input_data, support_name)
+        flags[block_id] = support.arrangement.locating_is_left if is_left else not support.arrangement.locating_is_left
+    return flags
+
+
+def _build_dual_reaction_detail_model(
+    block_id: str,
+    input_data: DualPinionInput,
+    result: DualPinionResult | dict[str, BlockResult],
+) -> DetailModel:
+    """构建轴承反力节点的简化详情。"""
+    block_results = build_dual_pinion_block_results(input_data, result)
+    source_block_id, reaction_port = BEARING_WATCH_MAP[block_id]
+    reaction = block_results[source_block_id].outputs[reaction_port]
+    is_fix = build_bearing_fix_flags(input_data)[block_id]
+    tag = "FIX" if is_fix else "FLT"
+    fields = [
+        PopupField(
+            label="Fx",
+            raw_value=reaction.force_x_N,
+            unit="N",
+            watch_item=WatchItem(source_block_id, reaction_port, "force_x_N", f"{block_id}.Fx"),
+        ),
+        PopupField(
+            label="Fy",
+            raw_value=reaction.force_y_N,
+            unit="N",
+            watch_item=WatchItem(source_block_id, reaction_port, "force_y_N", f"{block_id}.Fy"),
+        ),
+        PopupField(
+            label="Fz",
+            raw_value=reaction.force_z_N,
+            unit="N",
+            watch_item=WatchItem(source_block_id, reaction_port, "force_z_N", f"{block_id}.Fz"),
+        ),
+    ]
+    return DetailModel(
+        block_id=block_id,
+        title=f"{reaction.name} · {tag}",
+        is_reaction_node=True,
+        key_metrics=fields,
+        content=None,
+        output_rows=[],
+        source_note=f"来源: {source_block_id}.{reaction_port}，FIX/FLT 由支承布置推导。",
     )
 
 

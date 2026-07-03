@@ -1,8 +1,14 @@
+import math
+
+from epsloadpath.assemblies.sweep import extract_watch_value
 from epsloadpath.assemblies.stage1 import calculate_stage1_assembly
+from epsloadpath.schemas.inputs import SupportArrangement
 from epsloadpath.ui.presets import build_default_stage1_input
 from epsloadpath.ui.topology_interaction import (
     SELECTABLE_BLOCKS,
     TopologySelectionState,
+    build_bearing_fix_flags,
+    build_dual_detail_model,
     build_dual_pinion_block_results,
     build_dual_pinion_result,
     build_drawer_model,
@@ -203,3 +209,61 @@ def test_reduce_selection_ignores_non_selectable_and_dblclick():
 
     assert non_selectable_state == state
     assert dblclick_state == state
+
+
+def test_arrangement_locating_side():
+    assert SupportArrangement.LOCATING_FLOATING_LR.locating_is_left is True
+    assert SupportArrangement.LOCATING_FLOATING_RL.locating_is_left is False
+
+
+def test_detail_model_compute_block_has_metrics_and_content(minimal_dual_pinion_input):
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+
+    detail = build_dual_detail_model("rack", minimal_dual_pinion_input, result)
+
+    assert detail is not None
+    assert detail.is_reaction_node is False
+    assert detail.content is not None
+    assert detail.key_metrics[0].label == "F_net"
+
+
+def test_detail_model_reaction_node_simplified_and_pinnable(minimal_dual_pinion_input):
+    minimal_dual_pinion_input.worm_support.arrangement = SupportArrangement.LOCATING_FLOATING_RL
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+    block_results = build_dual_pinion_block_results(minimal_dual_pinion_input, result)
+
+    detail = build_dual_detail_model("brg_worm_L", minimal_dual_pinion_input, result)
+
+    assert detail is not None
+    assert detail.is_reaction_node is True
+    assert "FLT" in detail.title
+    assert detail.content is None
+    assert [field.label for field in detail.key_metrics] == ["Fx", "Fy", "Fz"]
+    for field in detail.key_metrics:
+        assert field.watch_item is not None
+        value = extract_watch_value(block_results, field.watch_item)
+        assert not math.isnan(float(value))
+
+
+def test_bearing_fix_flags_follow_arrangement(minimal_dual_pinion_input):
+    minimal_dual_pinion_input.worm_support.arrangement = SupportArrangement.LOCATING_FLOATING_RL
+
+    flags = build_bearing_fix_flags(minimal_dual_pinion_input)
+
+    assert flags["brg_worm_L"] is False
+    assert flags["brg_worm_R"] is True
+
+
+def test_detail_model_input_pinion_bearing_watch_mapping(minimal_dual_pinion_input):
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+    block_results = build_dual_pinion_block_results(minimal_dual_pinion_input, result)
+
+    detail = build_dual_detail_model("input_brg_upper", minimal_dual_pinion_input, result)
+
+    assert detail is not None
+    assert detail.is_reaction_node is True
+    assert [field.label for field in detail.key_metrics] == ["Fx", "Fy", "Fz"]
+    for field in detail.key_metrics:
+        assert field.watch_item is not None
+        value = extract_watch_value(block_results, field.watch_item)
+        assert not math.isnan(float(value))

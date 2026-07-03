@@ -12,6 +12,11 @@ class SupportArrangement(StrEnum):
     LOCATING_FLOATING_LR = "locating_floating_lr"
     LOCATING_FLOATING_RL = "locating_floating_rl"
 
+    @property
+    def locating_is_left(self) -> bool:
+        """定位（固定）端是否在左轴承。"""
+        return self is SupportArrangement.LOCATING_FLOATING_LR
+
 
 class BearingSpec(BaseModel):
     """轴承定义。"""
