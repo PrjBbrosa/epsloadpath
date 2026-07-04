@@ -11,7 +11,6 @@ from epsloadpath.assemblies.dual_pinion_graph import (
     _build_dual_pinion_graph_structure,
     build_dual_pinion_graph,
 )
-from epsloadpath.assemblies.stage1_graph import _build_stage1_graph_structure
 from epsloadpath.assemblies.sweep import WatchItem
 from epsloadpath.core.block import BlockResult
 from epsloadpath.core.tracing import TraceStep
@@ -40,15 +39,6 @@ _REACTION_NODE_SUPPORT: dict[str, tuple[str, bool]] = {
     "input_brg_lower": ("input_pinion_support", False),
 }
 
-POPUP_BLOCKS = {
-    "motor",
-    "rack",
-    "brg_worm_L",
-    "brg_worm_R",
-    "brg_wheel_L",
-    "brg_wheel_R",
-}
-
 COMPUTE_BLOCKS: frozenset[str] = frozenset(
     {
         "driver_input",
@@ -65,14 +55,6 @@ COMPUTE_BLOCKS: frozenset[str] = frozenset(
 REACTION_NODES: frozenset[str] = frozenset(_REACTION_NODE_SUPPORT)
 SELECTABLE_BLOCKS: frozenset[str] = COMPUTE_BLOCKS | REACTION_NODES
 
-STAGE1_DETAIL_BLOCKS = {"worm_mesh", "helical_rack", "worm_shaft", "wheel_shaft"}
-DETAIL_BLOCKS = STAGE1_DETAIL_BLOCKS | {
-    "input_pinion_mesh",
-    "input_pinion_shaft",
-    "assist_pinion_mesh",
-    "rack",
-}
-
 BLOCK_TITLES = {
     "driver_input": "输入驱动",
     "motor": "电机",
@@ -84,15 +66,6 @@ BLOCK_TITLES = {
     "worm_shaft": "蜗杆轴",
     "wheel_shaft": "助力小齿轮轴",
     "rack": "齿条",
-}
-
-POPUP_ANCHORS: dict[str, tuple[int, int]] = {
-    "motor": (536, 164),
-    "rack": (480, 572),
-    "brg_worm_L": (596, 170),
-    "brg_worm_R": (912, 170),
-    "brg_wheel_L": (820, 336),
-    "brg_wheel_R": (820, 496),
 }
 
 _SUMMARY_ORDER = (
@@ -112,7 +85,7 @@ DUAL_BLOCK_IDS = list(_SUMMARY_ORDER)
 
 @dataclass(slots=True)
 class PopupField:
-    """Popup 中的单个数值字段。"""
+    """详情关键量中的单个数值字段。"""
 
     label: str
     raw_value: float
@@ -121,19 +94,8 @@ class PopupField:
 
 
 @dataclass(slots=True)
-class PopupModel:
-    """拓扑 popup 视图模型。"""
-
-    block_id: str
-    title: str
-    anchor_left_px: int
-    anchor_top_px: int
-    fields: list[PopupField] = field(default_factory=list)
-
-
-@dataclass(slots=True)
 class DrawerOutputRow:
-    """抽屉输出行。"""
+    """详情输出行。"""
 
     label: str
     value_text: str
@@ -141,18 +103,8 @@ class DrawerOutputRow:
 
 
 @dataclass(slots=True)
-class DrawerModel:
-    """拓扑 drawer 视图模型。"""
-
-    block_id: str
-    title: str
-    content: DrawerContent
-    output_rows: list[DrawerOutputRow] = field(default_factory=list)
-
-
-@dataclass(slots=True)
 class DetailModel:
-    """统一详情视图模型，合并关键量、抽屉内容和 Pin 接线。"""
+    """统一详情视图模型，合并关键量、详情内容和 Pin 接线。"""
 
     block_id: str
     title: str
@@ -181,8 +133,6 @@ class TopologySelectionState:
 
     selected_block_id: str | None = None
     linked_group: str | None = None
-    popup_block_id: str | None = None
-    drawer_block_id: str | None = None
 
 
 def build_stage1_block_results(
@@ -449,239 +399,6 @@ def build_dual_topology_block_values(
     }
 
 
-def build_popup_model(
-    block_id: str,
-    input_data: Stage1Input,
-    result: Stage1Result,
-    *,
-    motor_speed_rpm: float = 0.0,
-) -> PopupModel | None:
-    """基于当前工况构建 popup 数据模型。"""
-    if block_id not in POPUP_BLOCKS:
-        return None
-
-    anchor_left_px, anchor_top_px = POPUP_ANCHORS[block_id]
-    if block_id == "motor":
-        return PopupModel(
-            block_id=block_id,
-            title="Motor",
-            anchor_left_px=anchor_left_px,
-            anchor_top_px=anchor_top_px,
-            fields=[
-                PopupField(
-                    label="T",
-                    raw_value=input_data.worm_mesh.torque_input_Nm,
-                    unit="Nm",
-                    watch_item=WatchItem("motor", "output_torque_Nm", None, "motor.T"),
-                ),
-                PopupField(
-                    label="n",
-                    raw_value=motor_speed_rpm,
-                    unit="rpm",
-                    watch_item=WatchItem("motor", "output_speed_rpm", None, "motor.n"),
-                ),
-            ],
-        )
-
-    if block_id == "rack":
-        return PopupModel(
-            block_id=block_id,
-            title="Rack · 齿条",
-            anchor_left_px=anchor_left_px,
-            anchor_top_px=anchor_top_px,
-            fields=[
-                PopupField(
-                    label="F",
-                    raw_value=result.helical_mesh.rack_force_N,
-                    unit="N",
-                    watch_item=WatchItem("rack", "rack_force_N", None, "rack.F"),
-                ),
-            ],
-        )
-
-    bearing_map = {
-        "brg_worm_L": (result.worm_support.left_reaction, "FIX"),
-        "brg_worm_R": (result.worm_support.right_reaction, "FLT"),
-        "brg_wheel_L": (result.wheel_support.left_reaction, "FIX"),
-        "brg_wheel_R": (result.wheel_support.right_reaction, "FLT"),
-    }
-    reaction, tag = bearing_map[block_id]
-    return PopupModel(
-        block_id=block_id,
-        title=f"{reaction.name} · {tag}",
-        anchor_left_px=anchor_left_px,
-        anchor_top_px=anchor_top_px,
-        fields=[
-            PopupField(
-                label="Fx",
-                raw_value=reaction.force_x_N,
-                unit="N",
-                watch_item=WatchItem(block_id, "force_x_N", None, f"{block_id}.Fx"),
-            ),
-            PopupField(
-                label="Fy",
-                raw_value=reaction.force_y_N,
-                unit="N",
-                watch_item=WatchItem(block_id, "force_y_N", None, f"{block_id}.Fy"),
-            ),
-            PopupField(
-                label="Fz",
-                raw_value=reaction.force_z_N,
-                unit="N",
-                watch_item=WatchItem(block_id, "force_z_N", None, f"{block_id}.Fz"),
-            ),
-        ],
-    )
-
-
-def build_dual_popup_model(
-    block_id: str,
-    input_data: DualPinionInput,
-    result: DualPinionResult | dict[str, BlockResult],
-) -> PopupModel | None:
-    """基于双小齿轮 graph 结果构建 popup 数据模型。"""
-    del input_data
-    if block_id not in POPUP_BLOCKS:
-        return None
-
-    block_results = (
-        result
-        if isinstance(result, dict)
-        else {item: getattr(result, item) for item in DUAL_BLOCK_IDS}
-    )
-    anchor_left_px, anchor_top_px = POPUP_ANCHORS[block_id]
-    if block_id == "motor":
-        motor = block_results["motor"].outputs
-        return PopupModel(
-            block_id=block_id,
-            title="Motor",
-            anchor_left_px=anchor_left_px,
-            anchor_top_px=anchor_top_px,
-            fields=[
-                PopupField(
-                    label="T",
-                    raw_value=motor["output_torque_Nm"],
-                    unit="Nm",
-                    watch_item=WatchItem("motor", "output_torque_Nm", None, "motor.T"),
-                ),
-                PopupField(
-                    label="n",
-                    raw_value=motor["output_speed_rpm"],
-                    unit="rpm",
-                    watch_item=WatchItem("motor", "output_speed_rpm", None, "motor.n"),
-                ),
-            ],
-        )
-
-    if block_id == "rack":
-        rack = block_results["rack"].outputs
-        return PopupModel(
-            block_id=block_id,
-            title="Rack · 齿条",
-            anchor_left_px=anchor_left_px,
-            anchor_top_px=anchor_top_px,
-            fields=[
-                PopupField(
-                    label="Fnet",
-                    raw_value=rack["net_travel_force_N"],
-                    unit="N",
-                    watch_item=WatchItem("rack", "net_travel_force_N", None, "rack.Fnet"),
-                ),
-            ],
-        )
-
-    bearing_map = {
-        "brg_worm_L": (block_results["worm_shaft"].outputs["left_reaction"], "FIX"),
-        "brg_worm_R": (block_results["worm_shaft"].outputs["right_reaction"], "FLT"),
-        "brg_wheel_L": (block_results["wheel_shaft"].outputs["left_reaction"], "FIX"),
-        "brg_wheel_R": (block_results["wheel_shaft"].outputs["right_reaction"], "FLT"),
-    }
-    reaction, tag = bearing_map[block_id]
-    return PopupModel(
-        block_id=block_id,
-        title=f"{reaction.name} · {tag}",
-        anchor_left_px=anchor_left_px,
-        anchor_top_px=anchor_top_px,
-        fields=[
-            PopupField(
-                label="Fx",
-                raw_value=reaction.force_x_N,
-                unit="N",
-                watch_item=WatchItem(block_id, "force_x_N", None, f"{block_id}.Fx"),
-            ),
-            PopupField(
-                label="Fy",
-                raw_value=reaction.force_y_N,
-                unit="N",
-                watch_item=WatchItem(block_id, "force_y_N", None, f"{block_id}.Fy"),
-            ),
-            PopupField(
-                label="Fz",
-                raw_value=reaction.force_z_N,
-                unit="N",
-                watch_item=WatchItem(block_id, "force_z_N", None, f"{block_id}.Fz"),
-            ),
-        ],
-    )
-
-
-def build_drawer_model(
-    block_id: str,
-    input_data: Stage1Input,
-    result: Stage1Result,
-    *,
-    motor_speed_rpm: float = 0.0,
-) -> DrawerModel | None:
-    """基于当前工况构建 drawer 数据模型。"""
-    if block_id not in STAGE1_DETAIL_BLOCKS:
-        return None
-
-    block_results = build_stage1_block_results(input_data, result, motor_speed_rpm=motor_speed_rpm)
-    block_static_inputs = build_stage1_static_inputs(input_data, motor_speed_rpm=motor_speed_rpm)
-    current_result = block_results[block_id]
-    input_info = _build_block_input_info(block_id, block_results, block_static_inputs)
-    content = build_drawer_content(
-        block_id=block_id,
-        block_name=BLOCK_TITLES.get(block_id, block_id),
-        result=current_result,
-        input_info=input_info,
-    )
-    return DrawerModel(
-        block_id=block_id,
-        title=BLOCK_TITLES.get(block_id, block_id),
-        content=content,
-        output_rows=_build_drawer_output_rows(block_id, current_result),
-    )
-
-
-def build_dual_drawer_model(
-    block_id: str,
-    input_data: DualPinionInput,
-    result: DualPinionResult | dict[str, BlockResult],
-) -> DrawerModel | None:
-    """基于双小齿轮 graph 结果构建 drawer 数据模型。"""
-    if block_id not in COMPUTE_BLOCKS or block_id not in DUAL_BLOCK_IDS:
-        return None
-
-    block_results = build_dual_pinion_block_results(input_data, result)
-    block_static_inputs = build_dual_pinion_static_inputs(input_data)
-    graph = _build_dual_pinion_graph_structure()
-    current_result = block_results[block_id]
-    input_info = _build_block_input_info_from_graph(block_id, graph, block_results, block_static_inputs)
-    content = build_drawer_content(
-        block_id=block_id,
-        block_name=BLOCK_TITLES.get(block_id, block_id),
-        result=current_result,
-        input_info=input_info,
-    )
-    return DrawerModel(
-        block_id=block_id,
-        title=BLOCK_TITLES.get(block_id, block_id),
-        content=content,
-        output_rows=_build_drawer_output_rows(block_id, current_result),
-    )
-
-
 def build_dual_detail_model(
     block_id: str,
     input_data: DualPinionInput,
@@ -709,14 +426,14 @@ def build_dual_detail_model(
         )
         for metric in key_metrics_for_block(block_id, current_result.outputs)
     ]
-    drawer = build_dual_drawer_model(block_id, input_data, result)
+    content, output_rows = _build_dual_detail_content(block_id, input_data, block_results)
     return DetailModel(
         block_id=block_id,
         title=BLOCK_TITLES.get(block_id, block_id),
         is_reaction_node=False,
         key_metrics=key_metrics,
-        content=drawer.content if drawer is not None else None,
-        output_rows=drawer.output_rows if drawer is not None else [],
+        content=content,
+        output_rows=output_rows,
     )
 
 
@@ -771,26 +488,6 @@ def _build_dual_reaction_detail_model(
     )
 
 
-def reduce_topology_event(
-    state: TopologySelectionState,
-    *,
-    block_id: str,
-    click_type: str,
-) -> TopologySelectionState:
-    """根据桥接事件更新当前选中状态。"""
-    if click_type == "background":
-        return TopologySelectionState()
-    if click_type == "click" and block_id in POPUP_BLOCKS:
-        if state.popup_block_id == block_id:
-            return TopologySelectionState()
-        return TopologySelectionState(popup_block_id=block_id)
-    if click_type == "dblclick" and block_id in DETAIL_BLOCKS:
-        if state.drawer_block_id == block_id:
-            return TopologySelectionState()
-        return TopologySelectionState(drawer_block_id=block_id)
-    return state
-
-
 def reduce_selection(
     state: TopologySelectionState,
     *,
@@ -807,14 +504,23 @@ def reduce_selection(
     return state
 
 
-def _build_block_input_info(
+def _build_dual_detail_content(
     block_id: str,
+    input_data: DualPinionInput,
     block_results: dict[str, BlockResult],
-    block_static_inputs: dict[str, dict[str, object]],
-) -> dict[str, dict[str, object]]:
-    """构建 drawer 用的输入信息表。"""
-    graph = _build_stage1_graph_structure()
-    return _build_block_input_info_from_graph(block_id, graph, block_results, block_static_inputs)
+) -> tuple[DrawerContent, list[DrawerOutputRow]]:
+    """构建三栏右侧详情内容。"""
+    block_static_inputs = build_dual_pinion_static_inputs(input_data)
+    graph = _build_dual_pinion_graph_structure()
+    current_result = block_results[block_id]
+    input_info = _build_block_input_info_from_graph(block_id, graph, block_results, block_static_inputs)
+    content = build_drawer_content(
+        block_id=block_id,
+        block_name=BLOCK_TITLES.get(block_id, block_id),
+        result=current_result,
+        input_info=input_info,
+    )
+    return content, _build_detail_output_rows(block_id, current_result)
 
 
 def _build_block_input_info_from_graph(
@@ -823,7 +529,7 @@ def _build_block_input_info_from_graph(
     block_results: dict[str, BlockResult],
     block_static_inputs: dict[str, dict[str, object]],
 ) -> dict[str, dict[str, object]]:
-    """基于指定 graph 构建 drawer 用的输入信息表。"""
+    """基于指定 graph 构建详情输入信息表。"""
     block = graph._blocks[block_id]
     input_info: dict[str, dict[str, object]] = {}
 
@@ -863,7 +569,7 @@ def _flatten_input_value(
     source: str,
     output: dict[str, dict[str, object]],
 ) -> None:
-    """把复杂值展开成可用于 drawer 的键值项。"""
+    """把复杂值展开成可用于详情展示的键值项。"""
     if isinstance(value, BaseModel):
         for field_name in type(value).model_fields:
             _flatten_input_value(
@@ -884,8 +590,8 @@ def _flatten_input_value(
     output[prefix] = {"value": value, "source": source}
 
 
-def _build_drawer_output_rows(block_id: str, result: BlockResult) -> list[DrawerOutputRow]:
-    """构建 drawer 输出行，便于 NiceGUI 原生渲染 Pin 按钮。"""
+def _build_detail_output_rows(block_id: str, result: BlockResult) -> list[DrawerOutputRow]:
+    """构建详情输出行，便于 NiceGUI 原生渲染 Pin 按钮。"""
     rows: list[DrawerOutputRow] = []
     for key, value in result.outputs.items():
         if isinstance(value, (int, float)):

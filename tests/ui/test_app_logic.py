@@ -1,14 +1,11 @@
 from copy import deepcopy
 
 from epsloadpath.assemblies.sweep import WatchItem
-from epsloadpath.ui.topology_interaction import TopologySelectionState, reduce_topology_event
 from epsloadpath.ui.watch_panel import WatchPanelState, format_watch_value
 from epsloadpath.ui.app import (
     APP_CSS,
     build_initial_state,
     get_active_detail_model,
-    get_active_drawer_model,
-    get_active_popup_model,
     get_active_summary,
     handle_topology_event,
     parse_topology_event_args,
@@ -17,15 +14,6 @@ from epsloadpath.ui.app import (
     unpin_watch_item,
     recalculate_from_form_data,
 )
-
-
-def test_clicking_popup_block_opens_popup_and_clears_drawer():
-    state = TopologySelectionState(drawer_block_id="worm_shaft")
-
-    next_state = reduce_topology_event(state, block_id="motor", click_type="click")
-
-    assert next_state.popup_block_id == "motor"
-    assert next_state.drawer_block_id is None
 
 
 def test_watch_state_missing_value_formats_as_dash():
@@ -143,8 +131,8 @@ def test_reset_to_default_state_preserves_watch_items_and_refreshes_values():
 
     assert len(reset_state.watch_state.items) == 1
     assert reset_state.watch_state.current_values["motor.T"] == reset_state.input_data.worm_mesh.torque_input_Nm
-    assert reset_state.selection.popup_block_id is None
-    assert reset_state.selection.drawer_block_id is None
+    assert reset_state.selection.selected_block_id is None
+    assert reset_state.selection.linked_group is None
 
 
 def test_app_css_allows_topology_horizontal_scroll_for_wide_layout():
@@ -188,7 +176,7 @@ def test_active_detail_and_summary_switch_on_selection():
     assert detail.block_id == "rack"
 
 
-def test_active_detail_clicking_selectable_block_updates_selection():
+def test_clicking_selectable_block_updates_single_selection():
     from epsloadpath.ui.app import build_initial_state, get_active_detail_model, handle_topology_event
 
     selected = handle_topology_event(build_initial_state(), block_id="rack", click_type="click")
@@ -197,7 +185,7 @@ def test_active_detail_clicking_selectable_block_updates_selection():
     assert get_active_detail_model(selected).block_id == "rack"
 
 
-def test_active_detail_background_clears_selection_to_summary():
+def test_background_clears_selection_to_summary():
     from epsloadpath.ui.app import build_initial_state, get_active_detail_model, handle_topology_event
 
     state = handle_topology_event(build_initial_state(), block_id="rack", click_type="click")

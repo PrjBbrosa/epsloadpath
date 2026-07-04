@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 import logging
 import os
 import tempfile
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Sequence
 
 from pydantic import ValidationError
 
@@ -16,11 +16,8 @@ from epsloadpath.assemblies.sweep import WatchItem
 from epsloadpath.core.block import BlockResult
 from epsloadpath.schemas.dual_pinion import DualPinionExtras, DualPinionInput, DualPinionResult
 from epsloadpath.schemas.inputs import (
-    BearingSpec,
-    RackConfig,
     Stage1Input,
     SupportArrangement,
-    TwoBearingSupportConfig,
 )
 from epsloadpath.schemas.outputs import Stage1Result
 from epsloadpath.ui.block_form_map import blocks_for_form_group, form_group_for_block
@@ -28,26 +25,18 @@ from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_defau
 from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
 from epsloadpath.ui.topology_interaction import (
     DetailModel,
-    DrawerModel,
-    PopupModel,
     SummaryEntry,
     TopologySelectionState,
     build_bearing_fix_flags,
     build_dual_detail_model,
-    build_dual_drawer_model,
     build_dual_pinion_block_results,
     build_dual_pinion_input,
     build_dual_pinion_result,
-    build_dual_popup_model,
     build_dual_topology_block_values,
     build_summary_model,
     reduce_selection,
-    reduce_topology_event,
 )
 from epsloadpath.ui.viewmodels import (
-    DetailSection,
-    KeyValueRow,
-    ModuleSection,
     Stage1WorkbenchView,
     build_stage1_workbench_view,
 )
@@ -230,23 +219,6 @@ body {
   align-items: stretch;
   margin-bottom: 16px;
 }
-.topology-popup {
-  position: absolute;
-  min-width: 220px;
-  background: #fff;
-  border: 1px solid #d0ccc6;
-  padding: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-  z-index: 4;
-}
-.popup-title {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #888;
-  margin-bottom: 8px;
-  font-weight: 700;
-}
 .popup-row {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
@@ -265,45 +237,6 @@ body {
   color: #888;
 }
 .popup-value {
-  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
-  font-size: 12px;
-  color: #000;
-}
-.detail-drawer {
-  background: #fff;
-  border-left: 1px solid #d0ccc6;
-  padding: 20px;
-  overflow-y: auto;
-}
-.drawer-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.drawer-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: #000;
-}
-.drawer-output-list {
-  display: grid;
-  gap: 8px;
-}
-.drawer-output-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 10px;
-  align-items: center;
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-.drawer-output-label {
-  font-size: 11px;
-  color: #555;
-}
-.drawer-output-value {
   font-family: "SF Mono", "Fira Code", "Consolas", monospace;
   font-size: 12px;
   color: #000;
@@ -366,10 +299,6 @@ body {
   }
   .topology-stage {
     grid-template-columns: 1fr !important;
-  }
-  .detail-drawer {
-    border-left: none;
-    border-top: 1px solid #d0ccc6;
   }
 }
 """
@@ -511,26 +440,6 @@ def _linked_block_ids_for_state(state: WorkbenchState) -> tuple[str, ...]:
     return tuple(sorted(linked))
 
 
-def get_active_popup_model(state: WorkbenchState) -> PopupModel | None:
-    """解析当前激活 popup。"""
-    if state.dual_result is None:
-        return None
-    block_id = state.selection.popup_block_id
-    if not block_id:
-        return None
-    return build_dual_popup_model(block_id, state.dual_input_data, state.dual_result)
-
-
-def get_active_drawer_model(state: WorkbenchState) -> DrawerModel | None:
-    """解析当前激活 drawer。"""
-    if state.dual_result is None:
-        return None
-    block_id = state.selection.drawer_block_id
-    if not block_id:
-        return None
-    return build_dual_drawer_model(block_id, state.dual_input_data, state.dual_result)
-
-
 def pin_watch_item(state: WorkbenchState, item: WatchItem) -> WorkbenchState:
     """把观测点加入 watch panel，并基于当前结果刷新。"""
     next_watch_state = _clone_watch_state(state.watch_state)
@@ -547,14 +456,6 @@ def unpin_watch_item(state: WorkbenchState, label: str) -> WorkbenchState:
     if state.result is not None:
         next_watch_state.refresh(_build_block_results_for_state(state))
     return replace(state, watch_state=next_watch_state)
-
-
-def close_active_drawer(state: WorkbenchState) -> WorkbenchState:
-    """关闭当前 drawer。"""
-    return replace(
-        state,
-        selection=TopologySelectionState(popup_block_id=state.selection.popup_block_id),
-    )
 
 
 def _build_computed_state(
@@ -622,39 +523,6 @@ def _build_block_results_for_state(state: WorkbenchState) -> dict[str, BlockResu
     if state.dual_result is None:
         return {}
     return build_dual_pinion_block_results(state.dual_input_data, state.dual_result)
-
-
-def _build_dual_pinion_input(input_data: Stage1Input) -> DualPinionInput:
-    """从当前 Stage1 表单输入派生拓扑用双小齿轮输入。"""
-    input_pinion = input_data.helical_mesh.model_copy(
-        update={"torque_input_Nm": 0.0, "rack_mesh_position_u_mm": 50.0}
-    )
-    assist_pinion = input_data.helical_mesh.model_copy(
-        update={"torque_input_Nm": 0.0, "rack_mesh_position_u_mm": 250.0}
-    )
-    input_support = TwoBearingSupportConfig(
-        left_bearing=BearingSpec(name="input_left", position_x_mm=0.0),
-        right_bearing=BearingSpec(name="input_right", position_x_mm=100.0),
-        arrangement=SupportArrangement.LOCATING_FLOATING_LR,
-    )
-    return DualPinionInput(
-        driver_input_torque_Nm=input_data.worm_mesh.torque_input_Nm * 0.5,
-        input_pinion=input_pinion,
-        input_pinion_support=input_support,
-        motor_torque_Nm=input_data.worm_mesh.torque_input_Nm,
-        motor_speed_rpm=0.0,
-        worm_mesh=input_data.worm_mesh,
-        worm_support=input_data.worm_support,
-        assist_pinion=assist_pinion,
-        wheel_support=input_data.wheel_support,
-        rack=RackConfig(
-            support_1_position_u_mm=0.0,
-            support_2_position_u_mm=300.0,
-            tie_rod_left_position_u_mm=-50.0,
-            tie_rod_right_position_u_mm=350.0,
-            tie_rod_split=0.5,
-        ),
-    )
 
 
 _APP_TITLE = "EPS Stage1 Workbench"
@@ -874,70 +742,6 @@ def _render_detail_content_sections(ui: Any, detail_model: DetailModel) -> None:
             ui.html(html)
 
 
-def _render_popup(ui: Any, popup: PopupModel, on_pin: Callable[[WatchItem], None]) -> None:
-    with ui.element("div").classes("topology-popup").style(
-        f"left:{popup.anchor_left_px}px;top:{popup.anchor_top_px}px;"
-    ):
-        ui.html(f'<div class="popup-title">{popup.title}</div>')
-        for field in popup.fields:
-            with ui.element("div").classes("popup-row"):
-                ui.html(f'<div class="popup-label">{field.label}</div>')
-                ui.html(
-                    f'<div class="popup-value">{field.raw_value:,.2f} '
-                    f'<span style="color:#888;font-size:10px;">{field.unit}</span></div>'
-                )
-                if field.watch_item is not None:
-                    ui.button(
-                        "Pin",
-                        on_click=lambda _event, item=field.watch_item: on_pin(item),
-                    ).props("outline dense size=sm color=red-8")
-
-
-def _render_detail_drawer(
-    ui: Any,
-    drawer: DrawerModel,
-    on_pin: Callable[[WatchItem], None],
-    on_close: Callable[[], None],
-) -> None:
-    with ui.element("div").classes("detail-drawer"):
-        with ui.element("div").classes("drawer-header"):
-            ui.html(f'<div class="drawer-title">{drawer.title}</div>')
-            ui.button("关闭", on_click=on_close).props("flat dense color=grey-7")
-
-        with ui.tabs().classes("w-full") as tabs:
-            input_tab = ui.tab("输入")
-            trace_tab = ui.tab("Trace")
-            output_tab = ui.tab("输出")
-            checks_tab = ui.tab("校核")
-
-        with ui.tab_panels(tabs, value=input_tab).classes("w-full"):
-            with ui.tab_panel(input_tab):
-                ui.html(drawer.content.input_html)
-            with ui.tab_panel(trace_tab):
-                ui.html(drawer.content.trace_html)
-            with ui.tab_panel(output_tab):
-                _render_drawer_output_rows(ui, drawer, on_pin)
-            with ui.tab_panel(checks_tab):
-                ui.html(drawer.content.checks_html)
-
-
-def _render_drawer_output_rows(ui: Any, drawer: DrawerModel, on_pin: Callable[[WatchItem], None]) -> None:
-    if not drawer.output_rows:
-        ui.html(drawer.content.output_html)
-        return
-
-    with ui.element("div").classes("drawer-output-list"):
-        for row in drawer.output_rows:
-            with ui.element("div").classes("drawer-output-row"):
-                ui.html(f'<div class="drawer-output-label">{row.label}</div>')
-                ui.html(f'<div class="drawer-output-value">{row.value_text}</div>')
-                if row.watch_item is not None:
-                    ui.button(
-                        "Pin",
-                        on_click=lambda _event, item=row.watch_item: on_pin(item),
-                    ).props("outline dense size=sm color=red-8")
-
-
 def _render_watch_panel(ui: Any, state: WatchPanelState, on_unpin: Callable[[str], None]) -> None:
     with ui.element("div").classes("watch-panel"):
         ui.html('<div class="watch-header">WATCH PANEL</div>')
@@ -963,55 +767,6 @@ def _render_hero(ui: Any, state: WorkbenchState, on_reset: Any, on_recalculate: 
             ui.html(f'<div class="status-chip">{state.status_text}</div>')
             ui.button("恢复示例参数", on_click=on_reset).props("unelevated dense color=amber-8 size=sm")
             ui.button("重新计算", on_click=on_recalculate).props("outline dense color=grey-8 size=sm")
-
-
-
-
-
-
-
-def _render_modules(ui: Any, modules: Iterable[ModuleSection]) -> None:
-    for module in modules:
-        with ui.element("div").classes("module-card"):
-            ui.html('<div class="section-title">模块链结果</div>')
-            ui.html(f'<div class="module-name">{module.title}</div>')
-            if module.input_rows:
-                ui.label("输入摘要").classes("text-sm font-semibold text-grey-8")
-                _render_kv_rows(ui, module.input_rows)
-            if module.output_rows:
-                ui.label("输出摘要").classes("text-sm font-semibold text-grey-8 mt-3")
-                _render_kv_rows(ui, module.output_rows)
-            if module.assumptions:
-                with ui.element("div").classes("mt-3"):
-                    ui.label("假设").classes("text-sm font-semibold text-grey-8 mb-2")
-                    for item in module.assumptions:
-                        ui.html(f'<span class="assumption-pill">{item}</span>')
-            if module.trace_rows:
-                with ui.element("div").classes("trace-box"):
-                    ui.label("Trace").classes("text-sm font-semibold text-grey-8")
-                    for row in module.trace_rows:
-                        ui.html(
-                            '<div class="trace-row">'
-                            f"<div>{row.name}</div>"
-                            f"<div>{row.expression}</div>"
-                            f"<div>{row.value_text}</div>"
-                            "</div>"
-                        )
-
-
-def _render_detail_sections(
-    ui: Any,
-    detail_sections: Iterable[DetailSection],
-    error_message: str | None,
-) -> None:
-    with ui.element("div").classes("detail-card"):
-        ui.html('<div class="section-title">解释详情</div>')
-        if error_message:
-            ui.html(f'<div class="error-banner">{error_message}</div>')
-        for section in detail_sections:
-            with ui.expansion(section.title, value=False).classes("w-full"):
-                _render_kv_rows(ui, section.rows)
-
 
 def _render_form_panel(
     ui: Any,
@@ -1212,13 +967,6 @@ def _render_text_field(
         value=value,
         on_change=lambda event, current_path=tuple(path): _set_nested_value(form_data, current_path, event.value),
     ).props("outlined dense").classes("w-full")
-
-
-def _render_kv_rows(ui: Any, rows: Iterable[KeyValueRow]) -> None:
-    with ui.element("div").classes("kv-grid"):
-        for row in rows:
-            ui.html(f'<div class="kv-label">{row.label}</div>')
-            ui.html(f'<div class="kv-value">{row.value_text}</div>')
 
 
 def _serialize_input(input_data: Stage1Input) -> dict[str, Any]:
