@@ -6,8 +6,10 @@ from epsloadpath.ui.watch_panel import WatchPanelState, format_watch_value
 from epsloadpath.ui.app import (
     APP_CSS,
     build_initial_state,
+    get_active_detail_model,
     get_active_drawer_model,
     get_active_popup_model,
+    get_active_summary,
     handle_topology_event,
     parse_topology_event_args,
     pin_watch_item,
@@ -34,41 +36,38 @@ def test_watch_state_missing_value_formats_as_dash():
     assert format_watch_value(state.current_values["missing.x"]) == "—"
 
 
-def test_handle_topology_event_exposes_popup_and_drawer_models():
+def test_handle_topology_event_updates_single_selection_and_detail_model():
     state = build_initial_state()
 
     state = handle_topology_event(state, block_id="motor", click_type="click")
-    popup = get_active_popup_model(state)
-    drawer = get_active_drawer_model(state)
+    detail = get_active_detail_model(state)
 
-    assert popup is not None
-    assert popup.block_id == "motor"
-    assert drawer is None
+    assert state.selection.selected_block_id == "motor"
+    assert detail is not None
+    assert detail.block_id == "motor"
 
-    state = handle_topology_event(state, block_id="worm_shaft", click_type="dblclick")
-    popup = get_active_popup_model(state)
-    drawer = get_active_drawer_model(state)
+    cleared = handle_topology_event(state, block_id="", click_type="background")
 
-    assert popup is None
-    assert drawer is not None
-    assert drawer.block_id == "worm_shaft"
+    assert cleared.selection.selected_block_id is None
+    assert get_active_detail_model(cleared) is None
+    assert get_active_summary(cleared)
 
 
-def test_handle_topology_event_exposes_dual_pinion_nodes():
+def test_handle_topology_event_exposes_dual_pinion_detail_nodes():
     state = build_initial_state()
 
-    state = handle_topology_event(state, block_id="input_pinion_shaft", click_type="dblclick")
-    drawer = get_active_drawer_model(state)
+    state = handle_topology_event(state, block_id="input_pinion_shaft", click_type="click")
+    detail = get_active_detail_model(state)
 
-    assert drawer is not None
-    assert drawer.block_id == "input_pinion_shaft"
+    assert detail is not None
+    assert detail.block_id == "input_pinion_shaft"
 
     state = handle_topology_event(state, block_id="rack", click_type="click")
-    popup = get_active_popup_model(state)
+    detail = get_active_detail_model(state)
 
-    assert popup is not None
-    assert popup.block_id == "rack"
-    assert any(field.watch_item and field.watch_item.port_name == "net_travel_force_N" for field in popup.fields)
+    assert detail is not None
+    assert detail.block_id == "rack"
+    assert any(field.watch_item and field.watch_item.port_name == "net_travel_force_N" for field in detail.key_metrics)
 
 
 def test_dual_input_is_pure_mapping():
@@ -151,3 +150,58 @@ def test_reset_to_default_state_preserves_watch_items_and_refreshes_values():
 def test_app_css_allows_topology_horizontal_scroll_for_wide_layout():
     assert ".topology-container" in APP_CSS
     assert "overflow-x: auto" in APP_CSS or "overflow-x:auto" in APP_CSS
+
+
+def test_recalculate_preserves_selection_and_reads_dual_extras():
+    from copy import deepcopy
+
+    from epsloadpath.ui.app import build_initial_state, handle_topology_event, recalculate_from_form_data
+
+    state = handle_topology_event(build_initial_state(), block_id="rack", click_type="click")
+    assert state.selection.selected_block_id == "rack"
+
+    form_data = deepcopy(state.form_data)
+    form_data["dual_extras"]["driver_input_torque_Nm"] = 7.5
+
+    next_state = recalculate_from_form_data(form_data, state)
+
+    assert next_state.error_message is None
+    assert next_state.dual_input_data.driver_input_torque_Nm == 7.5
+    assert next_state.selection.selected_block_id == "rack"
+
+
+def test_active_detail_and_summary_switch_on_selection():
+    from epsloadpath.ui.app import (
+        build_initial_state,
+        get_active_detail_model,
+        get_active_summary,
+        handle_topology_event,
+    )
+
+    idle = build_initial_state()
+    assert get_active_detail_model(idle) is None
+    assert len(get_active_summary(idle)) >= 1
+
+    selected = handle_topology_event(idle, block_id="rack", click_type="click")
+    detail = get_active_detail_model(selected)
+    assert detail is not None
+    assert detail.block_id == "rack"
+
+
+def test_active_detail_clicking_selectable_block_updates_selection():
+    from epsloadpath.ui.app import build_initial_state, get_active_detail_model, handle_topology_event
+
+    selected = handle_topology_event(build_initial_state(), block_id="rack", click_type="click")
+
+    assert selected.selection.selected_block_id == "rack"
+    assert get_active_detail_model(selected).block_id == "rack"
+
+
+def test_active_detail_background_clears_selection_to_summary():
+    from epsloadpath.ui.app import build_initial_state, get_active_detail_model, handle_topology_event
+
+    state = handle_topology_event(build_initial_state(), block_id="rack", click_type="click")
+    cleared = handle_topology_event(state, block_id="", click_type="background")
+
+    assert cleared.selection.selected_block_id is None
+    assert get_active_detail_model(cleared) is None

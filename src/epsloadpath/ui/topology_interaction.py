@@ -180,6 +180,7 @@ class TopologySelectionState:
     """拓扑当前选中状态。"""
 
     selected_block_id: str | None = None
+    linked_group: str | None = None
     popup_block_id: str | None = None
     drawer_block_id: str | None = None
 

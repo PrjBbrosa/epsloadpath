@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from epsloadpath.assemblies.stage1 import calculate_stage1_assembly
 from epsloadpath.assemblies.sweep import WatchItem
 from epsloadpath.core.block import BlockResult
-from epsloadpath.schemas.dual_pinion import DualPinionInput, DualPinionResult
+from epsloadpath.schemas.dual_pinion import DualPinionExtras, DualPinionInput, DualPinionResult
 from epsloadpath.schemas.inputs import (
     BearingSpec,
     RackConfig,
@@ -23,17 +23,25 @@ from epsloadpath.schemas.inputs import (
     TwoBearingSupportConfig,
 )
 from epsloadpath.schemas.outputs import Stage1Result
-from epsloadpath.ui.presets import build_default_stage1_input
+from epsloadpath.ui.block_form_map import blocks_for_form_group, form_group_for_block
+from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
 from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
 from epsloadpath.ui.topology_interaction import (
+    DetailModel,
     DrawerModel,
     PopupModel,
+    SummaryEntry,
     TopologySelectionState,
+    build_bearing_fix_flags,
+    build_dual_detail_model,
     build_dual_drawer_model,
     build_dual_pinion_block_results,
+    build_dual_pinion_input,
     build_dual_pinion_result,
     build_dual_popup_model,
     build_dual_topology_block_values,
+    build_summary_model,
+    reduce_selection,
     reduce_topology_event,
 )
 from epsloadpath.ui.viewmodels import (
@@ -165,6 +173,22 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 15px;
 }
+.workbench-grid {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr) 380px;
+  gap: 16px;
+  align-items: start;
+}
+.workbench-column {
+  min-width: 0;
+}
+.workbench-grid .form-horizontal {
+  grid-template-columns: 1fr;
+}
+.group-title-clickable {
+  cursor: pointer;
+  border-bottom: 1px solid rgba(204, 0, 0, 0.14);
+}
 .form-group {
   padding: 13px;
   border-radius: 5px;
@@ -284,6 +308,18 @@ body {
   font-size: 12px;
   color: #000;
 }
+.detail-section {
+  border-top: 1px solid #d0ccc6;
+  padding-top: 10px;
+  margin-top: 12px;
+}
+.summary-card {
+  border: 1px solid #d0ccc6;
+  background: #fff;
+  padding: 10px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
 .watch-panel {
   background: #f2f0ed;
   border-top: 1px solid #d0ccc6;
@@ -322,6 +358,12 @@ body {
   .form-horizontal {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .workbench-grid {
+    grid-template-columns: 1fr;
+  }
+  .workbench-grid .form-horizontal {
+    grid-template-columns: 1fr;
+  }
   .topology-stage {
     grid-template-columns: 1fr !important;
   }
@@ -338,6 +380,7 @@ class WorkbenchState:
     """工作台状态。"""
 
     input_data: Stage1Input
+    extras: DualPinionExtras
     dual_input_data: DualPinionInput
     form_data: dict[str, Any]
     result: Stage1Result | None
@@ -351,40 +394,62 @@ class WorkbenchState:
 
 def build_initial_state() -> WorkbenchState:
     """构造首屏默认已计算状态。"""
-    return _build_computed_state(build_default_stage1_input(), status_text="示例参数")
+    return _build_computed_state(
+        build_default_stage1_input(),
+        build_default_dual_pinion_extras(),
+        status_text="示例参数",
+    )
 
 
 def recalculate_from_form_data(form_data: dict[str, Any], previous_state: WorkbenchState) -> WorkbenchState:
     """根据当前表单值重新计算工作台状态。"""
     normalized_form_data = deepcopy(form_data)
+    extras_data = normalized_form_data.pop(
+        "dual_extras",
+        previous_state.extras.model_dump(mode="json"),
+    )
     try:
         input_data = Stage1Input.model_validate(normalized_form_data)
+        extras = DualPinionExtras.model_validate(extras_data)
     except ValidationError as exc:
+        restored_form = {**normalized_form_data, "dual_extras": extras_data}
         return _preserve_last_success_state(
             previous_state,
-            form_data=normalized_form_data,
+            form_data=restored_form,
             error_message=_format_validation_error(exc),
             status_text="校验失败",
         )
     except Exception as exc:
+        restored_form = {**normalized_form_data, "dual_extras": extras_data}
         return _preserve_last_success_state(
             previous_state,
-            form_data=normalized_form_data,
+            form_data=restored_form,
             error_message=str(exc),
             status_text="计算失败",
         )
 
-    return _build_computed_state(
-        input_data,
-        status_text="已重新计算",
-        previous_state=previous_state,
-    )
+    try:
+        return _build_computed_state(
+            input_data,
+            extras,
+            status_text="已重新计算",
+            previous_state=previous_state,
+        )
+    except Exception as exc:
+        restored_form = {**normalized_form_data, "dual_extras": extras_data}
+        return _preserve_last_success_state(
+            previous_state,
+            form_data=restored_form,
+            error_message=str(exc),
+            status_text="计算失败",
+        )
 
 
 def reset_to_default_state(previous_state: WorkbenchState | None = None) -> WorkbenchState:
     """恢复到默认示例状态。"""
     return _build_computed_state(
         build_default_stage1_input(),
+        build_default_dual_pinion_extras(),
         status_text="示例参数",
         previous_state=previous_state,
         clear_selection=True,
@@ -407,9 +472,43 @@ def parse_topology_event_args(args: Any) -> tuple[str, str]:
 
 
 def handle_topology_event(state: WorkbenchState, *, block_id: str, click_type: str) -> WorkbenchState:
-    """根据桥接事件更新当前 popup / drawer 选中态。"""
-    next_selection = reduce_topology_event(state.selection, block_id=block_id, click_type=click_type)
+    """根据拓扑桥接事件更新三栏单一选中态。"""
+    next_selection = reduce_selection(state.selection, block_id=block_id, click_type=click_type)
+    if click_type == "click":
+        next_selection = replace(next_selection, linked_group=None)
     return replace(state, selection=next_selection)
+
+
+def get_active_detail_model(state: WorkbenchState) -> DetailModel | None:
+    """返回当前选中块的右栏详情；未选中时返回 None。"""
+    if state.dual_result is None or state.selection.selected_block_id is None:
+        return None
+    return build_dual_detail_model(
+        state.selection.selected_block_id,
+        state.dual_input_data,
+        state.dual_result,
+    )
+
+
+def get_active_summary(state: WorkbenchState) -> list[SummaryEntry]:
+    """返回右栏摘要态模型。"""
+    if state.dual_result is None:
+        return []
+    return build_summary_model(state.dual_input_data, state.dual_result)
+
+
+def _linked_block_ids_for_state(state: WorkbenchState) -> tuple[str, ...]:
+    """根据选中块和左栏表单组生成拓扑浅高亮 block 集合。"""
+    linked: set[str] = set()
+    if state.selection.selected_block_id is not None:
+        group_key = form_group_for_block(state.selection.selected_block_id)
+        if group_key is not None:
+            linked.update(blocks_for_form_group(group_key))
+    if state.selection.linked_group is not None:
+        linked.update(blocks_for_form_group(state.selection.linked_group))
+    if state.selection.selected_block_id is not None:
+        linked.discard(state.selection.selected_block_id)
+    return tuple(sorted(linked))
 
 
 def get_active_popup_model(state: WorkbenchState) -> PopupModel | None:
@@ -460,13 +559,14 @@ def close_active_drawer(state: WorkbenchState) -> WorkbenchState:
 
 def _build_computed_state(
     input_data: Stage1Input,
+    extras: DualPinionExtras,
     *,
     status_text: str,
     previous_state: WorkbenchState | None = None,
     clear_selection: bool = False,
 ) -> WorkbenchState:
     result = calculate_stage1_assembly(input_data)
-    dual_input_data = _build_dual_pinion_input(input_data)
+    dual_input_data = build_dual_pinion_input(input_data, extras)
     dual_result = build_dual_pinion_result(dual_input_data)
     watch_state = _clone_watch_state(previous_state.watch_state) if previous_state is not None else WatchPanelState()
     if previous_state is None or clear_selection:
@@ -476,8 +576,12 @@ def _build_computed_state(
     watch_state.refresh(build_dual_pinion_block_results(dual_input_data, dual_result))
     return WorkbenchState(
         input_data=input_data,
+        extras=extras,
         dual_input_data=dual_input_data,
-        form_data=_serialize_input(input_data),
+        form_data={
+            **_serialize_input(input_data),
+            "dual_extras": extras.model_dump(mode="json"),
+        },
         result=result,
         dual_result=dual_result,
         view=build_stage1_workbench_view(result, input_data),
@@ -497,6 +601,7 @@ def _preserve_last_success_state(
 ) -> WorkbenchState:
     return WorkbenchState(
         input_data=previous_state.input_data,
+        extras=previous_state.extras,
         dual_input_data=previous_state.dual_input_data,
         form_data=form_data,
         result=previous_state.result,
@@ -620,8 +725,9 @@ def main(*, native: bool = False) -> None:
     @ui.refreshable
     def render() -> None:
         state = state_holder["state"]
-        popup_model = get_active_popup_model(state)
-        drawer_model = get_active_drawer_model(state)
+        detail_model = get_active_detail_model(state)
+        summary = get_active_summary(state)
+        linked_block_ids = _linked_block_ids_for_state(state)
 
         def on_pin(item: WatchItem) -> None:
             state_holder["state"] = pin_watch_item(state_holder["state"], item)
@@ -631,48 +737,141 @@ def main(*, native: bool = False) -> None:
             state_holder["state"] = unpin_watch_item(state_holder["state"], label)
             render.refresh()
 
-        def on_close_drawer() -> None:
-            state_holder["state"] = close_active_drawer(state_holder["state"])
+        def on_select_group(group_key: str) -> None:
+            state_holder["state"] = replace(
+                state_holder["state"],
+                selection=replace(state_holder["state"].selection, linked_group=group_key),
+            )
+            render.refresh()
+
+        def on_select_block(block_id: str) -> None:
+            state_holder["state"] = handle_topology_event(
+                state_holder["state"],
+                block_id=block_id,
+                click_type="click",
+            )
+            render.refresh()
+
+        def _handle_bridge_event(e: Any) -> None:
+            block_id, click_type = parse_topology_event_args(e.args)
+            state_holder["state"] = handle_topology_event(
+                state_holder["state"],
+                block_id=block_id,
+                click_type=click_type,
+            )
             render.refresh()
 
         with ui.element("div").classes("stage1-shell"):
-            # 顶栏 + 参数输入
             _render_hero(ui, state, on_reset, on_recalculate)
-            _render_form_panel(ui, state, on_recalculate)
             if state.view is not None:
-                # 拓扑图（全宽）
-                grid_style = "grid-template-columns: minmax(0, 1fr) 360px;" if drawer_model is not None else "grid-template-columns: minmax(0, 1fr);"
-                with ui.element("div").classes("topology-stage").style(grid_style):
-                    with ui.element("div").classes("topology-container"):
-                        ui.html(render_topology_html(build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}))
-                        bridge = ui.element("div").style("display:none")
-
-                        def _handle_bridge_event(e: Any) -> None:
-                            block_id, click_type = parse_topology_event_args(e.args)
-                            state_holder["state"] = handle_topology_event(
-                                state_holder["state"],
-                                block_id=block_id,
-                                click_type=click_type,
-                            )
-                            render.refresh()
-
-                        bridge.on("block_event", _handle_bridge_event, ["detail"])
-                        bind_js = get_topology_bind_js(bridge.id)
-                        ui.timer(0.5, lambda js=bind_js: ui.run_javascript(js), once=True)
-
-                        if popup_model is not None:
-                            _render_popup(ui, popup_model, on_pin)
-                    if drawer_model is not None:
-                        _render_detail_drawer(ui, drawer_model, on_pin, on_close_drawer)
-                _render_watch_panel(ui, state.watch_state, on_unpin)
-                # 模块链详情（折叠）
-                with ui.expansion("模块链详情", icon="info", value=False).classes("w-full").style(
-                    "background:#fff;border:1px solid #d0ccc6;border-radius:0;margin-top:16px;"
-                ):
-                    _render_modules(ui, state.view.modules)
-                    _render_detail_sections(ui, state.view.detail_sections, state.error_message)
+                with ui.element("div").classes("workbench-grid"):
+                    _render_input_column(ui, state, on_recalculate, on_reset, on_select_group)
+                    _render_topology_column(ui, state, linked_block_ids, _handle_bridge_event)
+                    _render_detail_column(ui, state, detail_model, summary, on_pin, on_unpin, on_select_block)
 
     ui.run(**_run_kwargs(native))
+
+
+def _render_input_column(
+    ui: Any,
+    state: WorkbenchState,
+    on_recalculate: Callable[[], None],
+    on_reset: Callable[[], None],
+    on_select_group: Callable[[str], None],
+) -> None:
+    """渲染三栏左侧输入列。"""
+    with ui.element("div").classes("workbench-column form-card"):
+        ui.html('<div class="section-title">Input</div>')
+        _render_form_panel(ui, state, on_recalculate, on_select_group=on_select_group)
+        _render_dual_extras_form_group(ui, state.form_data["dual_extras"], on_select_group)
+        with ui.row().classes("w-full gap-2"):
+            ui.button("恢复示例", on_click=on_reset).props("outline color=grey-8")
+            ui.button("重新计算", on_click=on_recalculate).props("color=red-8")
+        if state.error_message:
+            ui.html(f'<div class="error-banner">{state.error_message}</div>')
+
+
+def _render_topology_column(
+    ui: Any,
+    state: WorkbenchState,
+    linked_block_ids: tuple[str, ...],
+    bridge_handler: Callable[[Any], None],
+) -> None:
+    """渲染三栏中间拓扑列。"""
+    with ui.element("div").classes("workbench-column topology-container"):
+        values = build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
+        ui.html(
+            render_topology_html(
+                values,
+                selected_block_id=state.selection.selected_block_id,
+                linked_block_ids=linked_block_ids,
+                bearing_fix_flags=build_bearing_fix_flags(state.dual_input_data),
+            )
+        )
+        bridge = ui.element("div").style("display:none")
+        bridge.on("block_event", bridge_handler, ["detail"])
+        bind_js = get_topology_bind_js(bridge.id)
+        ui.timer(0.5, lambda js=bind_js: ui.run_javascript(js), once=True)
+
+
+def _render_detail_column(
+    ui: Any,
+    state: WorkbenchState,
+    detail_model: DetailModel | None,
+    summary: list[SummaryEntry],
+    on_pin: Callable[[WatchItem], None],
+    on_unpin: Callable[[str], None],
+    on_select_block: Callable[[str], None],
+) -> None:
+    """渲染三栏右侧详情/摘要与常驻观测区。"""
+    with ui.element("div").classes("workbench-column detail-card"):
+        if detail_model is None:
+            ui.html('<div class="section-title">Summary</div>')
+            for entry in summary:
+                with ui.element("div").classes("summary-card").on(
+                    "click",
+                    lambda _event, block_id=entry.block_id: on_select_block(block_id),
+                ):
+                    warning = '<span style="color:#d4a843;">●</span>' if entry.has_warning else ""
+                    ui.html(
+                        f'<div class="group-title">{entry.title} {warning}</div>'
+                        f'<div class="kv-value">{entry.headline_label}: '
+                        f"{entry.headline_value:,.2f} {entry.headline_unit}</div>"
+                    )
+        else:
+            ui.html(f'<div class="section-title">{detail_model.title}</div>')
+            for field in detail_model.key_metrics:
+                with ui.element("div").classes("popup-row"):
+                    ui.html(f'<div class="popup-label">{field.label}</div>')
+                    ui.html(
+                        f'<div class="popup-value">{field.raw_value:,.2f} '
+                        f'<span style="color:#888;font-size:10px;">{field.unit}</span></div>'
+                    )
+                    if field.watch_item is not None:
+                        ui.button(
+                            "Pin",
+                            on_click=lambda _event, item=field.watch_item: on_pin(item),
+                        ).props("outline dense size=sm color=red-8")
+            if detail_model.source_note:
+                ui.html(f'<div class="detail-section">{detail_model.source_note}</div>')
+            if detail_model.content is not None:
+                _render_detail_content_sections(ui, detail_model)
+        _render_watch_panel(ui, state.watch_state, on_unpin)
+
+
+def _render_detail_content_sections(ui: Any, detail_model: DetailModel) -> None:
+    """把 DrawerContent 四段改为右栏垂直铺开。"""
+    assert detail_model.content is not None
+    sections = [
+        ("输入参数", detail_model.content.input_html),
+        ("公式代入", detail_model.content.trace_html),
+        ("输出结果", detail_model.content.output_html),
+        ("校核报警", detail_model.content.checks_html),
+    ]
+    for title, html in sections:
+        with ui.element("div").classes("detail-section"):
+            ui.html(f'<div class="subgroup-title">{title}</div>')
+            ui.html(html)
 
 
 def _render_popup(ui: Any, popup: PopupModel, on_pin: Callable[[WatchItem], None]) -> None:
@@ -814,21 +1013,115 @@ def _render_detail_sections(
                 _render_kv_rows(ui, section.rows)
 
 
-def _render_form_panel(ui: Any, state: WorkbenchState, on_recalculate: Any) -> None:
+def _render_form_panel(
+    ui: Any,
+    state: WorkbenchState,
+    on_recalculate: Any,
+    *,
+    on_select_group: Callable[[str], None] | None = None,
+) -> None:
     form_data = state.form_data
-    with ui.element("div").classes("form-card").style("position:static;"):
-        if state.error_message:
-            ui.html(f'<div class="error-banner">{state.error_message}</div>')
-        with ui.element("div").classes("form-horizontal"):
-            _render_mesh_form_group(ui, "worm_mesh", "蜗杆蜗轮啮合", form_data["worm_mesh"])
-            _render_mesh_form_group(ui, "helical_mesh", "斜齿轮齿条啮合", form_data["helical_mesh"])
-            _render_support_form_group(ui, "worm_support", "蜗杆轴支承", form_data["worm_support"])
-            _render_support_form_group(ui, "wheel_support", "蜗轮轴支承", form_data["wheel_support"])
+    del on_recalculate
+    with ui.element("div").classes("form-horizontal"):
+        _render_mesh_form_group(
+            ui,
+            "worm_mesh",
+            "蜗杆蜗轮啮合",
+            form_data["worm_mesh"],
+            on_select_group=on_select_group,
+        )
+        _render_mesh_form_group(
+            ui,
+            "helical_mesh",
+            "斜齿轮齿条啮合",
+            form_data["helical_mesh"],
+            on_select_group=on_select_group,
+        )
+        _render_support_form_group(
+            ui,
+            "worm_support",
+            "蜗杆轴支承",
+            form_data["worm_support"],
+            on_select_group=on_select_group,
+        )
+        _render_support_form_group(
+            ui,
+            "wheel_support",
+            "蜗轮轴支承",
+            form_data["wheel_support"],
+            on_select_group=on_select_group,
+        )
 
 
-def _render_mesh_form_group(ui: Any, key: str, title: str, values: dict[str, Any]) -> None:
+def _render_dual_extras_form_group(
+    ui: Any,
+    extras_data: dict[str, Any],
+    on_select_group: Callable[[str], None],
+) -> None:
+    """渲染双小齿轮补充输入。"""
     with ui.element("div").classes("form-group"):
-        ui.html(f'<div class="group-title">{title}</div>')
+        _render_group_title(ui, "驾驶员输入", "dual_extras.driver_input_torque_Nm", on_select_group)
+        _render_number_field(
+            ui,
+            "Driver torque [Nm]",
+            extras_data,
+            ("driver_input_torque_Nm",),
+            extras_data["driver_input_torque_Nm"],
+        )
+
+        _render_group_title(ui, "小齿轮位置（输入+助力两路）", "helical_mesh", on_select_group)
+        _render_number_field(
+            ui,
+            "Input rack U [mm]",
+            extras_data,
+            ("input_pinion_rack_u_mm",),
+            extras_data["input_pinion_rack_u_mm"],
+        )
+        _render_number_field(
+            ui,
+            "Assist rack U [mm]",
+            extras_data,
+            ("assist_pinion_rack_u_mm",),
+            extras_data["assist_pinion_rack_u_mm"],
+        )
+
+        _render_group_title(ui, "输入小齿轮支承", "dual_extras.input_pinion_support", on_select_group)
+        support = extras_data["input_pinion_support"]
+        ui.html(
+            '<div class="kv-label">默认支承</div>'
+            f'<div class="kv-value">{support["left_bearing"]["name"]} / '
+            f'{support["right_bearing"]["name"]} · {support["arrangement"]}</div>'
+        )
+
+        _render_group_title(ui, "齿条支承", "dual_extras.rack", on_select_group)
+        rack = extras_data["rack"]
+        _render_number_field(
+            ui,
+            "Rack support 1 [mm]",
+            rack,
+            ("support_1_position_u_mm",),
+            rack["support_1_position_u_mm"],
+        )
+        _render_number_field(
+            ui,
+            "Rack support 2 [mm]",
+            rack,
+            ("support_2_position_u_mm",),
+            rack["support_2_position_u_mm"],
+        )
+        _render_number_field(ui, "Tie rod split [-]", rack, ("tie_rod_split",), rack["tie_rod_split"])
+
+
+def _render_mesh_form_group(
+    ui: Any,
+    key: str,
+    title: str,
+    values: dict[str, Any],
+    *,
+    on_select_group: Callable[[str], None] | None = None,
+) -> None:
+    with ui.element("div").classes("form-group"):
+        _render_group_title(ui, title, key, on_select_group)
         for field_name, value in values.items():
             _render_number_field(
                 ui,
@@ -839,9 +1132,16 @@ def _render_mesh_form_group(ui: Any, key: str, title: str, values: dict[str, Any
             )
 
 
-def _render_support_form_group(ui: Any, key: str, title: str, values: dict[str, Any]) -> None:
+def _render_support_form_group(
+    ui: Any,
+    key: str,
+    title: str,
+    values: dict[str, Any],
+    *,
+    on_select_group: Callable[[str], None] | None = None,
+) -> None:
     with ui.element("div").classes("form-group"):
-        ui.html(f'<div class="group-title">{title}</div>')
+        _render_group_title(ui, title, key, on_select_group)
         ui.html('<div class="subgroup-title">left bearing</div>')
         _render_text_field(ui, "name", values["left_bearing"], ("name",), values["left_bearing"]["name"])
         _render_number_field(
@@ -867,6 +1167,23 @@ def _render_support_form_group(ui: Any, key: str, title: str, values: dict[str, 
             value=values["arrangement"],
             on_change=lambda event: _set_nested_value(values, ("arrangement",), event.value),
         ).props("outlined dense").classes("w-full")
+
+
+def _render_group_title(
+    ui: Any,
+    title: str,
+    group_key: str,
+    on_select_group: Callable[[str], None] | None,
+) -> None:
+    """渲染可联动拓扑高亮的表单组标题。"""
+    if on_select_group is None:
+        ui.html(f'<div class="group-title">{title}</div>')
+        return
+    with ui.element("div").classes("group-title group-title-clickable").on(
+        "click",
+        lambda _event, key=group_key: on_select_group(key),
+    ):
+        ui.html(title)
 
 
 def _render_number_field(
