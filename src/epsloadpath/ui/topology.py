@@ -64,6 +64,8 @@ def _render_card(
     block_id: str | None = None,
     values: dict[str, float] | None = None,
     vertical: bool = False,
+    selected: bool = False,
+    linked: bool = False,
 ) -> str:
     """生成拓扑矩形卡片。
 
@@ -73,6 +75,10 @@ def _render_card(
     attrs = [f'data-node="{node_id}"']
     if block_id is not None:
         attrs.append(f'data-block="{block_id}"')
+        if selected:
+            attrs.append('data-selected="1"')
+        if linked:
+            attrs.append('data-linked="1"')
     cursor = "pointer" if block_id is not None else "default"
     parts: list[str] = [
         f'<div {" ".join(attrs)} '
@@ -126,6 +132,8 @@ def _render_bearing(
     *,
     fix: bool,
     block_id: str | None = None,
+    selected: bool = False,
+    linked: bool = False,
 ) -> str:
     """生成轴承小圈符号。
 
@@ -134,6 +142,10 @@ def _render_bearing(
     attrs = [f'data-node="{node_id}"']
     if block_id is not None:
         attrs.append(f'data-block="{block_id}"')
+        if selected:
+            attrs.append('data-selected="1"')
+        if linked:
+            attrs.append('data-linked="1"')
     cursor = "pointer" if block_id is not None else "default"
     border_color = _BRG_FIX if fix else _BRG_FLT
     tag = "FIX" if fix else "FLT"
@@ -161,11 +173,17 @@ def _render_mesh(
     w: int,
     *,
     block_id: str | None = None,
+    selected: bool = False,
+    linked: bool = False,
 ) -> str:
     """生成独立的啮合组件。"""
     attrs = [f'data-node="{node_id}"']
     if block_id is not None:
         attrs.append(f'data-block="{block_id}"')
+        if selected:
+            attrs.append('data-selected="1"')
+        if linked:
+            attrs.append('data-linked="1"')
     cursor = "pointer" if block_id is not None else "default"
     return (
         f'<div {" ".join(attrs)} '
@@ -311,36 +329,47 @@ def get_topology_bind_js(bridge_element_id: int) -> str:
   blocks.forEach(function(el) {{
     if (el._topoBound) return;
     el._topoBound = true;
-    el._topoClickTimer = null;
     el.style.cursor = 'pointer';
     el.addEventListener('click', function(e) {{
       e.stopPropagation();
-      var blockId = el.getAttribute('data-block');
-      if (el._topoClickTimer) {{
-        clearTimeout(el._topoClickTimer);
-        el._topoClickTimer = null;
-        emitBlockEvent({{blockId: blockId, clickType: 'dblclick'}});
-      }} else {{
-        el._topoClickTimer = setTimeout(function() {{
-          el._topoClickTimer = null;
-          emitBlockEvent({{blockId: blockId, clickType: 'click'}});
-        }}, 300);
-      }}
-    }});
-    el.addEventListener('dblclick', function(e) {{
-      e.preventDefault();
-      e.stopPropagation();
+      emitBlockEvent({{blockId: el.getAttribute('data-block'), clickType: 'click'}});
     }});
   }});
 }})();
 """
 
 
-def render_topology_html(block_values: dict[str, dict[str, Any]]) -> str:
+def render_topology_html(
+    block_values: dict[str, dict[str, Any]],
+    *,
+    selected_block_id: str | None = None,
+    linked_block_ids: tuple[str, ...] = (),
+    bearing_fix_flags: dict[str, bool] | None = None,
+) -> str:
     """生成双小齿轮 EPS 风格的拓扑图 HTML。"""
+    linked_ids = set(linked_block_ids)
+    fix_flags = bearing_fix_flags or {
+        "input_brg_upper": True,
+        "input_brg_lower": False,
+        "brg_worm_L": True,
+        "brg_worm_R": False,
+        "brg_wheel_L": True,
+        "brg_wheel_R": False,
+    }
+
+    def is_selected(block_id: str | None) -> bool:
+        return block_id is not None and block_id == selected_block_id
+
+    def is_linked(block_id: str | None) -> bool:
+        return block_id is not None and block_id in linked_ids and block_id != selected_block_id
+
     parts: list[str] = [
         f'<div style="position:relative;width:{_WIDTH}px;height:{_HEIGHT}px;'
         f'background:{_BG};margin:0 auto;overflow:hidden;">',
+        "<style>"
+        '[data-selected="1"]{outline:2px solid #cc0000;outline-offset:1px;}'
+        '[data-linked="1"]{background:#faf3f0!important;}'
+        "</style>",
         # 主标题
         f'<div style="position:absolute;left:28px;top:18px;font-size:10px;letter-spacing:1.6px;'
         f'color:{_TEXT_SECONDARY};text-transform:uppercase;">Topology View</div>',
@@ -351,39 +380,80 @@ def render_topology_html(block_values: dict[str, dict[str, Any]]) -> str:
     ]
 
     # ── 左侧输入路径：输入小齿轮轴与啮合为真实可交互 block ──
-    parts.append(_render_bearing("input_brg_upper", "BRG·U", *_INPUT_BRG_U, fix=True))
-    parts.append(_render_bearing("input_brg_lower", "BRG·L", *_INPUT_BRG_L, fix=False))
+    parts.append(
+        _render_bearing(
+            "input_brg_upper", "BRG·U", *_INPUT_BRG_U,
+            fix=fix_flags.get("input_brg_upper", True),
+        )
+    )
+    parts.append(
+        _render_bearing(
+            "input_brg_lower", "BRG·L", *_INPUT_BRG_L,
+            fix=fix_flags.get("input_brg_lower", False),
+        )
+    )
     parts.append(
         _render_card(
             "input_pinion_shaft", "输入小齿轮轴", "", *_INPUT_SHAFT,
             block_id="input_pinion_shaft",
             values=block_values.get("input_pinion_shaft"),
             vertical=True,
+            selected=is_selected("input_pinion_shaft"),
+            linked=is_linked("input_pinion_shaft"),
         )
     )
     parts.append(
-        _render_mesh("input_rack_mesh", "齿轮齿条啮合", *_INPUT_MESH, block_id="input_pinion_mesh")
+        _render_mesh(
+            "input_rack_mesh", "齿轮齿条啮合", *_INPUT_MESH,
+            block_id="input_pinion_mesh",
+            selected=is_selected("input_pinion_mesh"),
+            linked=is_linked("input_pinion_mesh"),
+        )
     )
 
     # ── 右侧助力路径：沿用现有 Stage1 block id ──
     parts.append(
-        _render_card("motor", "电机", "MOTOR", *_MOTOR, block_id="motor")
+        _render_card(
+            "motor", "电机", "MOTOR", *_MOTOR,
+            block_id="motor",
+            selected=is_selected("motor"),
+            linked=is_linked("motor"),
+        )
     )
     parts.append(
-        _render_bearing("brg_worm_L", "BRG·L", *_BRG_WORM_L, fix=True, block_id="brg_worm_L")
+        _render_bearing(
+            "brg_worm_L", "BRG·L", *_BRG_WORM_L,
+            fix=fix_flags.get("brg_worm_L", True),
+            block_id="brg_worm_L",
+            selected=is_selected("brg_worm_L"),
+            linked=is_linked("brg_worm_L"),
+        )
     )
     parts.append(
-        _render_bearing("brg_worm_R", "BRG·R", *_BRG_WORM_R, fix=False, block_id="brg_worm_R")
+        _render_bearing(
+            "brg_worm_R", "BRG·R", *_BRG_WORM_R,
+            fix=fix_flags.get("brg_worm_R", False),
+            block_id="brg_worm_R",
+            selected=is_selected("brg_worm_R"),
+            linked=is_linked("brg_worm_R"),
+        )
     )
     parts.append(
         _render_card(
             "worm_shaft", "蜗杆轴", "WORM SHAFT", *_WORM_SHAFT,
             block_id="worm_shaft",
             values=block_values.get("worm_shaft"),
+            selected=is_selected("worm_shaft"),
+            linked=is_linked("worm_shaft"),
         )
     )
     parts.append(
-        _render_mesh("worm_mesh", "蜗杆蜗轮副", *_WORM_MESH, block_id="worm_mesh")
+        _render_mesh(
+            "worm_mesh", "蜗杆蜗轮副", *_WORM_MESH,
+            block_id="worm_mesh",
+            selected=is_selected("worm_mesh"),
+            linked=is_linked("worm_mesh"),
+        )
     )
     parts.append(
         _render_card(
@@ -391,22 +461,47 @@ def render_topology_html(block_values: dict[str, dict[str, Any]]) -> str:
             block_id="wheel_shaft",
             values=block_values.get("wheel_shaft"),
             vertical=True,
+            selected=is_selected("wheel_shaft"),
+            linked=is_linked("wheel_shaft"),
         )
     )
     parts.append(
-        _render_bearing("brg_wheel_L", "BRG·L", *_BRG_WHEEL_L, fix=True, block_id="brg_wheel_L")
+        _render_bearing(
+            "brg_wheel_L", "BRG·L", *_BRG_WHEEL_L,
+            fix=fix_flags.get("brg_wheel_L", True),
+            block_id="brg_wheel_L",
+            selected=is_selected("brg_wheel_L"),
+            linked=is_linked("brg_wheel_L"),
+        )
     )
     parts.append(
-        _render_bearing("brg_wheel_R", "BRG·R", *_BRG_WHEEL_R, fix=False, block_id="brg_wheel_R")
+        _render_bearing(
+            "brg_wheel_R", "BRG·R", *_BRG_WHEEL_R,
+            fix=fix_flags.get("brg_wheel_R", False),
+            block_id="brg_wheel_R",
+            selected=is_selected("brg_wheel_R"),
+            linked=is_linked("brg_wheel_R"),
+        )
     )
     parts.append(
-        _render_mesh("assist_pinion_mesh", "齿轮齿条啮合", *_HELICAL_MESH, block_id="assist_pinion_mesh")
+        _render_mesh(
+            "assist_pinion_mesh", "齿轮齿条啮合", *_HELICAL_MESH,
+            block_id="assist_pinion_mesh",
+            selected=is_selected("assist_pinion_mesh"),
+            linked=is_linked("assist_pinion_mesh"),
+        )
     )
 
     # ── 底部输出结构 ──
     parts.append(_render_card("left_tie_rod", "左拉杆", "", *_TIE_ROD_L))
     parts.append(
-        _render_card("rack", "齿条", "RACK", *_RACK, block_id="rack", values=block_values.get("rack"))
+        _render_card(
+            "rack", "齿条", "RACK", *_RACK,
+            block_id="rack",
+            values=block_values.get("rack"),
+            selected=is_selected("rack"),
+            linked=is_linked("rack"),
+        )
     )
     parts.append(_render_card("right_tie_rod", "右拉杆", "", *_TIE_ROD_R))
     parts.append(_render_card("rack_preload_left", "预紧衬套", "", *_PRELOAD_L))

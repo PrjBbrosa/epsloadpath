@@ -128,18 +128,15 @@ def test_topology_html_porsche_style():
 
 
 def test_topology_bind_js_contains_click_handler():
-    """拓扑图事件绑定 JS 包含单击/双击、空白区关闭和 block 级 timer。"""
+    """拓扑图事件绑定 JS 包含即时单击、空白区关闭和桥接派发。"""
     from epsloadpath.ui.topology import get_topology_bind_js
 
     js = get_topology_bind_js(bridge_element_id=42)
     assert "click" in js
-    assert "300" in js
-    assert "dblclick" in js
     assert "getHtmlElement(42)" in js
     assert "dispatchEvent(new CustomEvent('block_event'" in js
     assert "$emit(" not in js
     assert "background" in js
-    assert "_topoClickTimer" in js
     assert ".topology-popup" in js
 
 
@@ -150,3 +147,52 @@ def test_topology_bind_js_treats_structural_nodes_as_non_background():
     js = get_topology_bind_js(bridge_element_id=42)
 
     assert "[data-node]" in js
+
+
+def test_selected_and_linked_attributes_injected():
+    """拓扑真实 block 应随选中态和联动态注入 HTML 属性。"""
+    html = render_topology_html(
+        {},
+        selected_block_id="rack",
+        linked_block_ids=("worm_mesh", "motor"),
+    )
+
+    assert re.search(r'data-block="rack"[^>]*data-selected="1"', html)
+    assert len(re.findall(r'data-block="[^"]+"[^>]*data-linked="1"', html)) >= 2
+    assert '[data-selected="1"]{outline:2px solid #cc0000' in html
+    assert '[data-linked="1"]{background:#faf3f0!important;}' in html
+
+    plain = render_topology_html({})
+    assert re.search(r'data-block="[^"]+"[^>]*data-selected="1"', plain) is None
+    assert re.search(r'data-block="[^"]+"[^>]*data-linked="1"', plain) is None
+
+
+def test_bind_js_has_no_dblclick_timer():
+    """拓扑点击应即时派发，不再等待双击窗口。"""
+    from epsloadpath.ui.topology import get_topology_bind_js
+
+    js = get_topology_bind_js(bridge_element_id=1)
+
+    assert "dblclick" not in js
+    assert "setTimeout" not in js
+    assert "_topoClickTimer" not in js
+    assert "300" not in js
+
+
+def test_topology_bearing_fix_flags_change_rendering():
+    """传入 FIX/FLT flags 时拓扑轴承样式应跟随支承布置。"""
+    lr_flags = {
+        "input_brg_upper": True,
+        "input_brg_lower": False,
+        "brg_worm_L": True,
+        "brg_worm_R": False,
+        "brg_wheel_L": True,
+        "brg_wheel_R": False,
+    }
+    rl_flags = lr_flags | {"brg_worm_L": False, "brg_worm_R": True}
+
+    html_lr = render_topology_html({}, bearing_fix_flags=lr_flags)
+    html_rl = render_topology_html({}, bearing_fix_flags=rl_flags)
+
+    assert html_lr != html_rl
+    assert render_topology_html({})
