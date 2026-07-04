@@ -25,7 +25,7 @@
 - `PYTHONPATH=src .venv/bin/python -m pytest tests/ui/ -q`: 81 passed。
 - `PYTHONPATH=src .venv/bin/python -m pytest tests/ -q`: 224 passed。
 - `git diff --check`: 无输出。
-- UI smoke: 由 Task 5 终验补充。
+- UI smoke: `PYTHONPATH=src .venv/bin/python -m epsloadpath.ui.app` 启动并输出 `NiceGUI ready to go on http://127.0.0.1:8080`；随后由验证脚本主动终止进程。
 
 ## Remaining Work
 
