@@ -252,6 +252,29 @@ def test_detail_model_compute_block_has_metrics_and_content(minimal_dual_pinion_
     assert detail.key_metrics[0].label == "F_net"
 
 
+def test_all_compute_blocks_have_full_detail_content(minimal_dual_pinion_input):
+    """所有计算块都应有关键量和完整详情内容；只有反力节点是简化详情。"""
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+    compute_blocks = [
+        "driver_input",
+        "motor",
+        "worm_mesh",
+        "worm_shaft",
+        "wheel_shaft",
+        "input_pinion_mesh",
+        "input_pinion_shaft",
+        "assist_pinion_mesh",
+        "rack",
+    ]
+
+    for block_id in compute_blocks:
+        detail = build_dual_detail_model(block_id, minimal_dual_pinion_input, result)
+        assert detail is not None, block_id
+        assert detail.is_reaction_node is False, block_id
+        assert detail.key_metrics, block_id
+        assert detail.content is not None, block_id
+
+
 def test_detail_model_reaction_node_simplified_and_pinnable(minimal_dual_pinion_input):
     minimal_dual_pinion_input.worm_support.arrangement = SupportArrangement.LOCATING_FLOATING_RL
     result = build_dual_pinion_result(minimal_dual_pinion_input)

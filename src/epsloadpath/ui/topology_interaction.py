@@ -49,7 +49,7 @@ POPUP_BLOCKS = {
     "brg_wheel_R",
 }
 
-SELECTABLE_BLOCKS: frozenset[str] = frozenset(
+COMPUTE_BLOCKS: frozenset[str] = frozenset(
     {
         "driver_input",
         "motor",
@@ -60,14 +60,10 @@ SELECTABLE_BLOCKS: frozenset[str] = frozenset(
         "input_pinion_shaft",
         "assist_pinion_mesh",
         "rack",
-        "brg_worm_L",
-        "brg_worm_R",
-        "brg_wheel_L",
-        "brg_wheel_R",
-        "input_brg_upper",
-        "input_brg_lower",
     }
 )
+REACTION_NODES: frozenset[str] = frozenset(_REACTION_NODE_SUPPORT)
+SELECTABLE_BLOCKS: frozenset[str] = COMPUTE_BLOCKS | REACTION_NODES
 
 STAGE1_DETAIL_BLOCKS = {"worm_mesh", "helical_rack", "worm_shaft", "wheel_shaft"}
 DETAIL_BLOCKS = STAGE1_DETAIL_BLOCKS | {
@@ -663,7 +659,7 @@ def build_dual_drawer_model(
     result: DualPinionResult | dict[str, BlockResult],
 ) -> DrawerModel | None:
     """基于双小齿轮 graph 结果构建 drawer 数据模型。"""
-    if block_id not in DETAIL_BLOCKS or block_id not in DUAL_BLOCK_IDS:
+    if block_id not in COMPUTE_BLOCKS or block_id not in DUAL_BLOCK_IDS:
         return None
 
     block_results = build_dual_pinion_block_results(input_data, result)
