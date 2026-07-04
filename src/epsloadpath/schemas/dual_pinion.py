@@ -27,6 +27,20 @@ class DualPinionInput(BaseModel):
     rack: RackConfig
 
 
+class DualPinionExtras(BaseModel):
+    """双小齿轮拓扑的补充输入（Stage1 表单之外的参数）。
+
+    默认值见 ui/presets.build_default_dual_pinion_extras，为演示假设，
+    需按实际车型标定。
+    """
+
+    driver_input_torque_Nm: float
+    input_pinion_rack_u_mm: float
+    assist_pinion_rack_u_mm: float
+    input_pinion_support: TwoBearingSupportConfig
+    rack: RackConfig
+
+
 class DualPinionResult(BaseModel):
     """双小齿轮共享齿条装配结果。"""
 

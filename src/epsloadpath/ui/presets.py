@@ -1,8 +1,10 @@
 """Stage1 UI 默认输入。"""
 
+from epsloadpath.schemas.dual_pinion import DualPinionExtras
 from epsloadpath.schemas.inputs import (
     BearingSpec,
     HelicalPinionRackInput,
+    RackConfig,
     Stage1Input,
     SupportArrangement,
     TwoBearingSupportConfig,
@@ -41,5 +43,24 @@ def build_default_stage1_input() -> Stage1Input:
             left_bearing=BearingSpec(name="wheel_left", position_x_mm=30.0),
             right_bearing=BearingSpec(name="wheel_right", position_x_mm=120.0),
             arrangement=SupportArrangement.LOCATING_FLOATING_LR,
+        ),
+    )
+
+
+def build_default_dual_pinion_extras() -> DualPinionExtras:
+    """双小齿轮拓扑默认补充参数（演示假设，需按实际车型标定）。"""
+    return DualPinionExtras(
+        driver_input_torque_Nm=5.0,
+        input_pinion_rack_u_mm=50.0,
+        assist_pinion_rack_u_mm=250.0,
+        input_pinion_support=TwoBearingSupportConfig(
+            left_bearing=BearingSpec(name="input_left", position_x_mm=0.0),
+            right_bearing=BearingSpec(name="input_right", position_x_mm=100.0),
+            arrangement=SupportArrangement.LOCATING_FLOATING_LR,
+        ),
+        rack=RackConfig(
+            support_1_position_u_mm=0.0,
+            support_2_position_u_mm=300.0,
+            tie_rod_split=0.5,
         ),
     )

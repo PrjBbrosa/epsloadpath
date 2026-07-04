@@ -15,7 +15,7 @@ from epsloadpath.assemblies.stage1_graph import _build_stage1_graph_structure
 from epsloadpath.assemblies.sweep import WatchItem
 from epsloadpath.core.block import BlockResult
 from epsloadpath.core.tracing import TraceStep
-from epsloadpath.schemas.dual_pinion import DualPinionInput, DualPinionResult
+from epsloadpath.schemas.dual_pinion import DualPinionExtras, DualPinionInput, DualPinionResult
 from epsloadpath.schemas.inputs import Stage1Input
 from epsloadpath.schemas.outputs import Stage1Result
 from epsloadpath.ui.detail_drawer import DrawerContent, build_drawer_content
@@ -325,6 +325,34 @@ def build_dual_pinion_result(input_data: DualPinionInput) -> DualPinionResult:
         assist_pinion_mesh=block_results["assist_pinion_mesh"],
         rack=block_results["rack"],
         assumptions=["双小齿轮共享齿条 graph 结果为 UI 单一真相源"],
+    )
+
+
+def build_dual_pinion_input(stage1: Stage1Input, extras: DualPinionExtras) -> DualPinionInput:
+    """把 Stage1 表单输入与补充参数组装为 DualPinionInput（纯字段搬运，无计算）。"""
+    input_pinion = stage1.helical_mesh.model_copy(
+        update={
+            "torque_input_Nm": 0.0,
+            "rack_mesh_position_u_mm": extras.input_pinion_rack_u_mm,
+        }
+    )
+    assist_pinion = stage1.helical_mesh.model_copy(
+        update={
+            "torque_input_Nm": 0.0,
+            "rack_mesh_position_u_mm": extras.assist_pinion_rack_u_mm,
+        }
+    )
+    return DualPinionInput(
+        driver_input_torque_Nm=extras.driver_input_torque_Nm,
+        input_pinion=input_pinion,
+        input_pinion_support=extras.input_pinion_support,
+        motor_torque_Nm=stage1.worm_mesh.torque_input_Nm,
+        motor_speed_rpm=0.0,
+        worm_mesh=stage1.worm_mesh,
+        worm_support=stage1.worm_support,
+        assist_pinion=assist_pinion,
+        wheel_support=stage1.wheel_support,
+        rack=extras.rack,
     )
 
 

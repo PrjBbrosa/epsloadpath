@@ -71,6 +71,28 @@ def test_handle_topology_event_exposes_dual_pinion_nodes():
     assert any(field.watch_item and field.watch_item.port_name == "net_travel_force_N" for field in popup.fields)
 
 
+def test_dual_input_is_pure_mapping():
+    from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
+    from epsloadpath.ui.topology_interaction import build_dual_pinion_input
+
+    stage1 = build_default_stage1_input()
+    extras = build_default_dual_pinion_extras()
+    extras.driver_input_torque_Nm = 7.5
+
+    dual = build_dual_pinion_input(stage1, extras)
+
+    assert dual.driver_input_torque_Nm == extras.driver_input_torque_Nm
+    assert dual.motor_torque_Nm == stage1.worm_mesh.torque_input_Nm
+    assert dual.motor_torque_Nm != extras.driver_input_torque_Nm
+    assert dual.input_pinion.torque_input_Nm == 0.0
+    assert dual.assist_pinion.torque_input_Nm == 0.0
+    assert dual.input_pinion.rack_mesh_position_u_mm == extras.input_pinion_rack_u_mm
+    assert dual.assist_pinion.rack_mesh_position_u_mm == extras.assist_pinion_rack_u_mm
+    assert dual.input_pinion_support == extras.input_pinion_support
+    assert dual.rack == extras.rack
+    assert dual.worm_support == stage1.worm_support
+
+
 def test_parse_topology_event_args_supports_custom_event_detail_payload():
     assert parse_topology_event_args(
         {"detail": {"blockId": "motor", "clickType": "click"}}
