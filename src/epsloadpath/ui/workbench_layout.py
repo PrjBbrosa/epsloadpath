@@ -185,6 +185,41 @@ def get_workbench_layout_js() -> str:
     activateTab('[data-rt-tab]', '[data-rt-panel]', storage.getItem('eps.wb.rightTab'));
   }
 
+  function setDockHeight(px) {
+    var dock = document.querySelector('.workbench-dock');
+    if (!dock) return;
+    var next = clamp(px, 180, 720);
+    dock.style.setProperty('--dock-height', next + 'px');
+    storage.setItem('eps.wb.dockHeight', String(next));
+  }
+
+  function bindDockResize() {
+    var handle = document.querySelector('.dock-resize-handle');
+    var dock = document.querySelector('.workbench-dock');
+    if (!handle || !dock || handle._dockResizeBound) return;
+    handle._dockResizeBound = true;
+    var saved = numberFromStorage('eps.wb.dockHeight', 420);
+    setDockHeight(saved);
+    handle.addEventListener('pointerdown', function(event) {
+      event.preventDefault();
+      handle.classList.add('active');
+      handle.setPointerCapture(event.pointerId);
+      var startY = event.clientY;
+      var startH = dock.getBoundingClientRect().height;
+      function move(moveEvent) {
+        setDockHeight(startH + moveEvent.clientY - startY);
+      }
+      function up(upEvent) {
+        handle.classList.remove('active');
+        handle.releasePointerCapture(upEvent.pointerId);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      }
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+  }
+
   function bindZoom() {
     var zoomIn = document.getElementById('topo-zoom-in');
     var zoomOut = document.getElementById('topo-zoom-out');
@@ -282,6 +317,7 @@ def get_workbench_layout_js() -> str:
   bindZoom();
   bindCollapse();
   bindDock();
+  bindDockResize();
   bindRightTabs();
   bindResizeHandles();
   updateTopologyScaleFrame();

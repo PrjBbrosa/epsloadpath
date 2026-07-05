@@ -165,6 +165,20 @@ def test_app_css_defines_flex_three_columns_with_bounds_and_dock():
     assert "width: 100%" in APP_CSS
 
 
+def test_app_shell_allows_document_scroll_for_large_dock():
+    assert "height: 100vh;" not in APP_CSS.split(".stage1-shell", 1)[1].split("}", 1)[0]
+    assert "min-height: 100vh" in APP_CSS.split(".stage1-shell", 1)[1].split("}", 1)[0]
+    assert "overflow: visible" in APP_CSS.split(".stage1-shell", 1)[1].split("}", 1)[0]
+
+
+def test_dock_uses_resizable_height_variable_and_large_canvas_frame():
+    assert "--dock-height" in APP_CSS
+    assert "height: var(--dock-height" in APP_CSS
+    assert ".dock-resize-handle" in APP_CSS
+    assert ".sweep-canvas-frame" in APP_CSS
+    assert "min-height: 360px" in APP_CSS
+
+
 def test_input_column_and_workbench_accept_block_selection_bridge():
     source = inspect.getsource(app_module._render_input_column)
     render_source = inspect.getsource(app_module.render_workbench)

@@ -63,11 +63,13 @@ body {
 .stage1-shell {
   width: 100%;
   margin: 0;
-  padding: 14px 20px 10px;
-  height: 100vh;
+  padding: 14px 20px 24px;
+  height: auto;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-height: 100vh
 }
 .hero-bar {
   display: grid;
@@ -187,8 +189,8 @@ body {
 .workbench-cols {
   display: flex;
   align-items: stretch;
-  flex: 1;
-  min-height: 0;
+  flex: none;
+  min-height: clamp(620px, 72vh, 900px);
   gap: 0;
 }
 .workbench-column {
@@ -550,10 +552,11 @@ body {
   font-size: 11px;
 }
 .workbench-dock {
+  --dock-height: 420px;
   flex: none;
-  height: 180px;
-  min-height: 120px;
-  max-height: 320px;
+  height: var(--dock-height, 420px);
+  min-height: 180px;
+  max-height: none;
   border: 1px solid #d0ccc6;
   background: #fff;
   display: flex;
@@ -562,6 +565,18 @@ body {
 .workbench-dock.collapsed {
   height: 32px;
   min-height: 32px;
+}
+.dock-resize-handle {
+  height: 10px;
+  cursor: row-resize;
+  background: #e7e4df;
+  border-top: 1px solid #d0ccc6;
+  border-bottom: 1px solid #d0ccc6;
+  touch-action: none;
+}
+.dock-resize-handle:hover,
+.dock-resize-handle.active {
+  background: rgba(204, 0, 0, 0.18);
 }
 .dock-header {
   height: 32px;
@@ -657,6 +672,12 @@ body {
 .sweep-chart {
   margin-top: 10px;
   max-height: 380px;
+  overflow: auto;
+}
+.sweep-canvas-frame {
+  min-height: 360px;
+  border: 1px solid #d0ccc6;
+  background: #fff;
   overflow: auto;
 }
 .sweep-svg-chart svg {
@@ -1154,6 +1175,7 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
     # build_dock_shell_html 负责稳定输出 dock tab/data 属性；实际内容用原生 NiceGUI 元素承载回调。
     _ = build_dock_shell_html("watch", "", "", "")
     with ui.element("div").classes("workbench-dock"):
+        ui.html('<div class="dock-resize-handle" aria-label="调整底部区域高度"></div>')
         ui.html(
             '<div class="dock-header">'
             '<div class="dock-tabs">'
@@ -1179,7 +1201,10 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
                 else:
                     labels = [option["label"] for option in options]
                     selected_param = ui.select(labels, value=labels[0], label="扫描参数").props("outlined dense")
-                    chart_box = ui.html('<div class="dock-status">选择参数后执行扫描。</div>').classes("sweep-chart")
+                    with ui.element("div").classes("sweep-canvas-frame"):
+                        chart_box = ui.html('<div class="dock-status">选择参数后执行扫描。</div>').classes(
+                            "sweep-chart"
+                        )
                     status = ui.label("").classes("dock-status")
 
                     def _run_sweep() -> None:

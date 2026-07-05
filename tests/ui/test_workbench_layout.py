@@ -47,6 +47,14 @@ def test_layout_js_covers_zoom_resize_collapse_tabs_and_persistence():
     assert "0.4" in js and "2" in js
 
 
+def test_layout_js_supports_dock_vertical_resize():
+    js = get_workbench_layout_js()
+    assert "dock-resize-handle" in js
+    assert "--dock-height" in js
+    assert "eps.wb.dockHeight" in js
+    assert "720" in js
+
+
 def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
     js = get_module_tree_bind_js(bridge_element_id=77)
 
