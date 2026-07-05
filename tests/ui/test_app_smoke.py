@@ -42,9 +42,11 @@ def test_dock_render_wires_export_buttons():
 
 def test_dock_render_wires_sweep_to_dual_pinion_graph():
     src = inspect.getsource(app_module._render_dock)
+    helper_src = inspect.getsource(app_module._run_sweep_safely)
 
     assert "build_sweep_param_options" in src
-    assert "render_sweep_chart_html" in src
-    assert "execute_sweep" in src
+    assert "_run_sweep_safely" in src
+    assert "render_sweep_chart_html" in helper_src
+    assert "execute_sweep" in helper_src
     assert "_build_dual_pinion_graph_structure" in src
     assert "_set_static_inputs" in src

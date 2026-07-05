@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from html import escape
-
 
 def build_zoom_toolbar_html() -> str:
     """构造拓扑缩放工具条。"""
@@ -13,35 +11,8 @@ def build_zoom_toolbar_html() -> str:
         '<button id="topo-zoom-reset" class="topology-tool-btn" type="button" title="重置">100%</button>'
         '<button id="topo-zoom-in" class="topology-tool-btn" type="button" title="放大">+</button>'
         '<button id="topo-center" class="topology-tool-btn" type="button" title="居中">居中</button>'
-        '<span id="topo-zoom-level" class="topology-zoom-level">100%</span>'
-        "</div>"
-    )
-
-
-def build_dock_shell_html(active_tab: str, watch_html: str, sweep_html: str, export_html: str) -> str:
-    """构造底部 dock 外壳。"""
-    panels = {
-        "watch": ("WATCH 监视", watch_html),
-        "sweep": ("SWEEP 扫描", sweep_html),
-        "export": ("导出", export_html),
-    }
-    active = active_tab if active_tab in panels else "watch"
-    tab_html = "".join(
-        f'<button data-dock-tab="{key}" class="dock-tab{" active" if key == active else ""}" '
-        f'type="button">{escape(label)}</button>'
-        for key, (label, _html) in panels.items()
-    )
-    panel_html = "".join(
-        f'<div data-dock-panel="{key}" class="dock-panel{" active" if key == active else ""}">{html}</div>'
-        for key, (_label, html) in panels.items()
-    )
-    return (
-        '<div class="workbench-dock">'
-        '<div class="dock-header">'
-        f'<div class="dock-tabs">{tab_html}</div>'
-        '<button id="dock-toggle" class="dock-toggle" type="button">收起</button>'
-        "</div>"
-        f'<div class="dock-body">{panel_html}</div>'
+        '<span id="topo-zoom-level" class="topology-zoom-level" '
+        'title="100% = 适配视图，非 1:1 像素">100%</span>'
         "</div>"
     )
 

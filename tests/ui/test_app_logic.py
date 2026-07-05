@@ -344,3 +344,37 @@ def test_detail_output_rows_render_native_pin_buttons():
 
     assert "left_reaction.force_y_N" in "".join(fake_ui.html_fragments)
     assert fake_ui.button_labels.count("Pin") >= 1
+
+
+def test_run_sweep_safely_catches_failure():
+    from epsloadpath.assemblies.sweep import SweepConfig
+    from epsloadpath.ui.app import _run_sweep_safely
+
+    def boom_factory():
+        raise ValueError("boom")
+
+    config = SweepConfig(
+        target_block="motor",
+        target_param="x",
+        start=0.0,
+        end=1.0,
+        steps=3,
+        watch_items=[WatchItem("motor", "output_torque_Nm", None, "motor.output_torque_Nm")],
+    )
+    chart, status = _run_sweep_safely(boom_factory, config, "x", "motor.x")
+
+    assert chart is None
+    assert "扫描失败" in status
+    assert "boom" in status
+
+
+def test_watch_export_disabled_when_empty():
+    from epsloadpath.ui.app import _watch_export_disabled
+
+    empty = WatchPanelState()
+
+    assert _watch_export_disabled(empty) is True
+
+    empty.add_item(WatchItem("motor", "output_torque_Nm", None, "motor.output_torque_Nm"))
+
+    assert _watch_export_disabled(empty) is False

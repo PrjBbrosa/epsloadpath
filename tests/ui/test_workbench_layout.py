@@ -1,5 +1,4 @@
 from epsloadpath.ui.workbench_layout import (
-    build_dock_shell_html,
     build_zoom_toolbar_html,
     get_module_tree_bind_js,
     get_workbench_layout_js,
@@ -15,16 +14,11 @@ def test_zoom_toolbar_has_three_controls():
     assert 'id="topo-zoom-level"' in html
 
 
-def test_dock_shell_marks_active_tab_and_panels():
-    html = build_dock_shell_html("sweep", "W", "S", "E")
+def test_zoom_toolbar_explains_fit_semantics():
+    html = build_zoom_toolbar_html()
 
-    assert 'data-dock-tab="watch"' in html
-    assert 'data-dock-tab="sweep"' in html
-    assert 'data-dock-tab="export"' in html
-    assert 'data-dock-panel="sweep"' in html
-    assert 'data-dock-tab="sweep" class="dock-tab active"' in html
-    assert 'id="dock-toggle"' in html
-    assert ">W<" in html and ">S<" in html and ">E<" in html
+    assert "适配视图" in html
+    assert "title=" in html
 
 
 def test_layout_js_covers_zoom_resize_collapse_tabs_and_persistence():

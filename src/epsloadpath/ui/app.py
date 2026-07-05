@@ -47,7 +47,6 @@ from epsloadpath.ui.topology_interaction import (
 )
 from epsloadpath.ui.watch_panel import WatchPanelState, format_watch_value
 from epsloadpath.ui.workbench_layout import (
-    build_dock_shell_html,
     build_zoom_toolbar_html,
     get_dock_unpin_bind_js,
     get_module_tree_bind_js,
@@ -1233,8 +1232,6 @@ def _render_topology_column(
 
 def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]) -> None:
     """渲染底部 dock：Watch、Sweep 与导出。"""
-    # build_dock_shell_html 负责稳定输出 dock tab/data 属性；实际内容用原生 NiceGUI 元素承载回调。
-    _ = build_dock_shell_html("watch", "", "", "")
     with ui.element("div").classes("workbench-dock"):
         ui.html('<div class="dock-resize-handle" aria-label="调整底部区域高度"></div>')
         ui.html(
@@ -1290,9 +1287,12 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
                             steps=7,
                             watch_items=watch_items,
                         )
-                        df = execute_sweep(graph_factory, config)
-                        chart_box.set_content(render_sweep_chart_html(df, chosen["param"]))
-                        status.set_text(f"已完成 {chosen['label']} 扫描，共 {len(df)} 点。")
+                        chart_html, status_text = _run_sweep_safely(
+                            graph_factory, config, chosen["param"], chosen["label"]
+                        )
+                        if chart_html is not None:
+                            chart_box.set_content(chart_html)
+                        status.set_text(status_text)
 
                     ui.button("执行扫描", on_click=_run_sweep).props("dense size=sm color=red-8")
 
@@ -1351,9 +1351,10 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
                 with ui.element("div").classes("dock-actions"):
                     ui.button("导出 Markdown", on_click=_download_markdown).props("outline dense size=sm color=grey-8")
                     ui.button("导出 JSON", on_click=_download_json).props("outline dense size=sm color=grey-8")
-                    ui.button("导出 Watch CSV", on_click=_download_watch_csv).props(
-                        "outline dense size=sm color=grey-8"
-                    )
+                    watch_csv_props = "outline dense size=sm color=grey-8"
+                    if _watch_export_disabled(state.watch_state):
+                        watch_csv_props += " disable"
+                    ui.button("导出 Watch CSV", on_click=_download_watch_csv).props(watch_csv_props)
 
 
 def _sweep_bounds(current: float) -> tuple[float, float]:
@@ -1362,6 +1363,25 @@ def _sweep_bounds(current: float) -> tuple[float, float]:
         return -1.0, 1.0
     span = abs(current) * 0.5
     return current - span, current + span
+
+
+def _run_sweep_safely(
+    graph_factory: Callable[[], Any],
+    config: SweepConfig,
+    param: str,
+    label: str,
+) -> tuple[str | None, str]:
+    """执行扫描并捕获失败，返回图表 HTML 与状态文案。"""
+    try:
+        df = execute_sweep(graph_factory, config)
+    except Exception as exc:  # noqa: BLE001 UI 回调内需要把求解失败降级为状态文案。
+        return None, f"扫描失败：{exc}"
+    return render_sweep_chart_html(df, param), f"已完成 {label} 扫描，共 {len(df)} 点。"
+
+
+def _watch_export_disabled(watch_state: WatchPanelState) -> bool:
+    """无 Pin 项时禁用 Watch CSV 导出。"""
+    return not watch_state.items
 
 
 def _default_sweep_watch_items() -> list[WatchItem]:
