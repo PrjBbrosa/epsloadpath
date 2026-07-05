@@ -167,13 +167,15 @@ def test_topology_bind_js_treats_structural_nodes_as_non_background():
     assert "[data-node]" in js
 
 
-def test_topology_bind_js_sets_scale_variable():
-    """绑定脚本应根据中栏宽度设置拓扑缩放变量。"""
+def test_topology_bind_js_separates_fit_scale_from_user_scale():
+    """绑定脚本只维护基础适配，不覆盖用户缩放。"""
     from epsloadpath.ui.topology import get_topology_bind_js
 
     js = get_topology_bind_js(bridge_element_id=42)
 
-    assert "--topology-scale" in js
+    assert "--topology-fit-scale" in js
+    assert "--topology-user-scale" not in js
+    assert "--topology-scale" not in js
     assert "minHeight" in js
     assert "resize" in js
 

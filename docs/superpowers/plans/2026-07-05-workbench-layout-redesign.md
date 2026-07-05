@@ -22,6 +22,21 @@
 - 测试命令统一前缀:`PYTHONPATH=src .venv/bin/python -m pytest`。
 - **测试现实提醒**:字符串/CSS 断言只能锁定"结构存在",锁不住"视觉/交互正确"(本仓历史反复踩过此坑)。因此每个装配类 Task 末尾都有**手动 smoke 步骤**,必须真启动 `python -m epsloadpath.ui.app` 并肉眼确认后才算完成。
 
+## Codex 执行修订（必须优先于下方旧片段）
+
+下方 Task 是 Claude 产出的初稿,其中部分代码片段与当前源码接线不完全一致。执行时以下修订为硬约束,若与后文片段冲突,以本节为准:
+
+1. **左栏树必须真实选中联动**: `build_module_tree_html` 的树项使用 `data-tree-block="<block_id>"`,并在 `app.py` 中增加 `get_module_tree_bind_js(bridge_id)` 或等价桥接,把点击事件传回 `on_select_block`。不得只输出 `data-sel` 视觉标记。新增测试必须覆盖 JS 中存在 `data-tree-block`、`tree_select_event` 以及 `_render_input_column`/`render_workbench` 确实接收 `on_select_block`。
+2. **树头条数值必须适配真实返回类型**: `build_dual_topology_block_values` 返回 `dict[str, dict[str, float]]`,模块树 builder 应接受嵌套 metric dict,选每块第一项渲染为 `label + value`,不能按 `dict[str, float]` 处理。测试用 `{"worm_shaft": {"fa_N": 2985.6}}`。
+3. **拓扑缩放只能有一个 owner**: 现有 `get_topology_bind_js` 会自动写 `--topology-scale`;本轮应把 auto-fit 改成只设置基础适配变量(如 `--topology-fit-scale`)或只设置尺寸,手动缩放用独立变量(如 `--topology-user-scale`),最终 transform 使用 `calc(fit * user)` 或 JS 计算写入。不得让 resize 覆盖用户缩放/localStorage。放大后必须有真实 scroll area,建议外层 `.topology-scroll-area`,内层 `.topology-scale-frame` 的宽高随最终缩放更新。
+4. **右栏标签页与 dock 标签页要对 NiceGUI DOM 做实测**: 若 `.props('data-rt-panel=out')` 不能生成可被 JS 选中的属性,必须改用 `ui.html` 外壳 + 原生 NiceGUI 元素分层,并用 Playwright/DOM eval 验证属性存在。
+5. **Watch dock unpin 桥接必须沿用真实 NiceGUI API**: 当前拓扑桥接使用 `getHtmlElement(...)` + `dispatchEvent(new CustomEvent(...))`,不要写不存在的 `getElement`/`$emit`。`_dock_unpin_bind_js` 与模块树桥接都按这个模式实现。
+6. **导出必须接 Markdown / JSON / Watch CSV 三项**: 使用 `export_block_markdown`, `export_block_json`, `export_watch_csv`。取结果必须调用 `build_dual_pinion_block_results(state.dual_input_data, state.dual_result)`,输入信息优先复用 `build_dual_pinion_static_inputs` + `_build_block_input_info_from_graph`;若 block 为轴承反力节点,导出源应映射到对应轴 block 或禁用当前块导出并给出明确提示。不得留下签名错误的 `build_dual_pinion_block_results(state.dual_result)`。
+7. **Sweep 必须使用真实 dual-pinion graph 工厂**: 用 `_build_dual_pinion_graph_structure()` + `_set_static_inputs(graph, state.dual_input_data)` 构造 `AssemblyGraph` 工厂。扫描参数只列 `AssemblyGraph._static_inputs` 中可以直接 `set_input(block, param, float)` 的数值端口,优先 `driver_input.torque_Nm`、`motor.torque_Nm`;嵌套 dict/Pydantic 参数本轮不扫。按钮若无可扫参数必须显示禁用/提示,不得是死按钮。
+8. **轴图容器和验收一致**: 若验收要求轴图随拓扑缩放,轴图必须放入同一个缩放 frame;若决定轴图不随拓扑缩放,必须更新验收文案和 smoke 标准。推荐同缩放 frame:拓扑 HTML + 轴图都在 `.topology-scale-frame` 里。
+9. **旧测试契约需要同步更新**: 例如 `test_app_css_clips_scaled_topology_without_horizontal_scroll` 当前断言 `overflow: hidden`,与新 spec 冲突,应改成断言可滚动/可平移。更新旧断言时必须说明这是合理契约变更,不是绕测试。
+10. **UI 最终必须 Playwright 实测**: 1440px/1920px 量 `.stage1-shell` 宽度接近 viewport、`.col-mid` 随 1920px 变宽;点击树项选中 block;缩放按钮改变 scale 且刷新后保留;Pin/Unpin、导出下载、Sweep 执行均有反馈。
+
 ## 文件结构
 
 新增:

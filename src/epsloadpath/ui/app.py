@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from html import escape
 import logging
 import os
 import tempfile
@@ -11,7 +12,8 @@ from typing import Any, Callable, Sequence
 
 from pydantic import ValidationError
 
-from epsloadpath.assemblies.sweep import WatchItem
+from epsloadpath.assemblies.dual_pinion_graph import _build_dual_pinion_graph_structure, _set_static_inputs
+from epsloadpath.assemblies.sweep import SweepConfig, WatchItem, execute_sweep
 from epsloadpath.core.block import BlockResult
 from epsloadpath.schemas.dual_pinion import DualPinionExtras, DualPinionInput, DualPinionResult
 from epsloadpath.schemas.inputs import (
@@ -19,23 +21,38 @@ from epsloadpath.schemas.inputs import (
     SupportArrangement,
 )
 from epsloadpath.ui.block_form_map import blocks_for_form_group, form_group_for_block
+from epsloadpath.ui.export import export_block_json, export_block_markdown, export_watch_csv
+from epsloadpath.ui.module_tree import build_module_tree_html
 from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
+from epsloadpath.ui.shaft_diagram import render_shaft_svg
+from epsloadpath.ui.shaft_layout_map import build_shaft_layout
+from epsloadpath.ui.sweep import build_sweep_param_options, render_sweep_chart_html
 from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
 from epsloadpath.ui.topology_interaction import (
+    BEARING_WATCH_MAP,
     DetailModel,
     DrawerOutputRow,
     SummaryEntry,
     TopologySelectionState,
+    _build_block_input_info_from_graph,
     build_bearing_fix_flags,
     build_dual_detail_model,
     build_dual_pinion_block_results,
     build_dual_pinion_input,
     build_dual_pinion_result,
+    build_dual_pinion_static_inputs,
     build_dual_topology_block_values,
     build_summary_model,
     reduce_selection,
 )
 from epsloadpath.ui.watch_panel import WatchPanelState, format_watch_value
+from epsloadpath.ui.workbench_layout import (
+    build_dock_shell_html,
+    build_zoom_toolbar_html,
+    get_dock_unpin_bind_js,
+    get_module_tree_bind_js,
+    get_workbench_layout_js,
+)
 
 APP_CSS = """
 body {
@@ -44,9 +61,13 @@ body {
   font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
 .stage1-shell {
-  max-width: 1260px;
-  margin: 0 auto;
-  padding: 32px 9px 56px;
+  width: 100%;
+  margin: 0;
+  padding: 14px 20px 10px;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .hero-bar {
   display: grid;
@@ -54,10 +75,10 @@ body {
   align-items: center;
   gap: 8px 16px;
   padding: 7px 18px;
-  margin-bottom: 15px;
+  margin-bottom: 0;
   background: #1a1a1a;
   border: 1px solid #d0ccc6;
-  border-radius: 5px;
+  border-radius: 0;
 }
 .hero-bar-title {
   font-size: 24px;
@@ -84,9 +105,9 @@ body {
 .module-card,
 .detail-card,
 .form-card {
-  border-radius: 5px;
+  border-radius: 0;
   border: 1px solid #d0ccc6;
-  box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+  box-shadow: none;
 }
 .module-card,
 .detail-card,
@@ -163,11 +184,175 @@ body {
   gap: 16px;
   align-items: start;
 }
+.workbench-cols {
+  display: flex;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
 .workbench-column {
   min-width: 0;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #d0ccc6;
+}
+.col-left {
+  width: var(--col-left-w, 260px);
+  flex: none;
+  transition: width 0.12s;
+}
+.col-left.collapsed {
+  width: 36px;
+}
+.col-left.collapsed .module-tree,
+.col-left.collapsed .selected-input-panel,
+.col-left.collapsed .input-actions {
+  display: none;
+}
+.col-left-rail {
+  display: none;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  color: #888;
+  writing-mode: vertical-rl;
+  letter-spacing: 3px;
+  font-size: 10px;
+  cursor: pointer;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 12px 0;
+}
+.col-left.collapsed .col-left-rail {
+  display: flex;
+}
+.col-mid {
+  flex: 1;
+  min-width: 360px;
+  display: flex;
+  flex-direction: column;
+  background: #f2f0ed;
+}
+.col-right {
+  width: var(--col-right-w, 360px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.wb-handle {
+  width: 6px;
+  flex: none;
+  cursor: col-resize;
+  background: #e7e4df;
+  border-left: 1px solid #d0ccc6;
+  border-right: 1px solid #d0ccc6;
+}
+.wb-handle:hover {
+  background: rgba(204, 0, 0, 0.5);
 }
 .workbench-grid .form-horizontal {
   grid-template-columns: 1fr;
+}
+.workbench-cols .form-horizontal {
+  grid-template-columns: 1fr;
+}
+.module-tree {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #d0ccc6;
+}
+.module-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.left-collapse-btn,
+.topology-tool-btn,
+.dock-toggle,
+.dock-tab,
+.rt-tab {
+  border: 1px solid #d0ccc6;
+  background: #fff;
+  color: #000;
+  border-radius: 0;
+  cursor: pointer;
+}
+.left-collapse-btn {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+.module-tree-template {
+  padding: 8px;
+  border: 1px solid #d0ccc6;
+  background: #f2f0ed;
+  font-size: 12px;
+  font-weight: 700;
+}
+.module-tree-title {
+  margin: 8px 0 0;
+}
+.module-tree-section {
+  display: grid;
+  gap: 4px;
+}
+.module-tree-section-title {
+  color: #888;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.module-tree-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid #d0ccc6;
+  background: #fff;
+  text-align: left;
+  border-radius: 0;
+  cursor: pointer;
+}
+.module-tree-item.active {
+  border-color: #cc0000;
+  background: #fff7f5;
+}
+.module-tree-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+}
+.module-tree-metric {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  color: #cc0000;
+}
+.module-tree-metric.muted {
+  color: #aaa;
+}
+.module-tree-metric-label,
+.module-tree-metric-unit {
+  font-size: 9px;
+  color: #aaa;
+}
+.module-tree-metric-value {
+  font-size: 11px;
+}
+.selected-input-panel {
+  padding-top: 12px;
+}
+.input-actions {
+  padding-top: 10px;
 }
 .group-title-clickable {
   cursor: pointer;
@@ -214,11 +399,64 @@ body {
   background: #f2f0ed;
   border: 1px solid #d0ccc6;
   padding: 16px;
-  overflow: hidden;
-  --topology-scale: 1;
+  overflow: auto;
+  --topology-fit-scale: 1;
+  --topology-user-scale: 1;
+  --topology-scale: calc(var(--topology-fit-scale) * var(--topology-user-scale));
+}
+.topology-scroll-area {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  border: 1px solid #d0ccc6;
+  background: #f2f0ed;
+}
+.topology-scale-frame {
+  position: relative;
+  min-width: 360px;
+  min-height: 320px;
+}
+.topology-zoom-content {
+  transform: scale(var(--topology-scale));
+  transform-origin: top left;
+  width: max-content;
 }
 .topology-container .topology-canvas {
-  transform: scale(var(--topology-scale));
+  transform: none;
+}
+.topology-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  margin-bottom: 8px;
+  border: 1px solid #d0ccc6;
+  background: #fff;
+}
+.topology-tool-btn {
+  min-width: 30px;
+  height: 26px;
+}
+.topology-zoom-level {
+  min-width: 48px;
+  text-align: right;
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  font-size: 12px;
+  color: #888;
+}
+.shaftbox {
+  margin-top: 20px;
+  border: 1px solid #d0ccc6;
+  background: #fbfaf9;
+  padding: 6px;
+  max-width: 680px;
+}
+.shaftbox-h {
+  font-size: 10px;
+  color: #aaa;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 2px 4px 6px;
 }
 .topology-stage {
   display: grid;
@@ -304,18 +542,171 @@ body {
   font-size: 12px;
   color: #cc0000;
 }
+.watch-unpin {
+  border: 0;
+  background: transparent;
+  color: #888;
+  cursor: pointer;
+  font-size: 11px;
+}
+.workbench-dock {
+  flex: none;
+  height: 180px;
+  min-height: 120px;
+  max-height: 320px;
+  border: 1px solid #d0ccc6;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+}
+.workbench-dock.collapsed {
+  height: 32px;
+  min-height: 32px;
+}
+.dock-header {
+  height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #d0ccc6;
+  background: #f2f0ed;
+}
+.dock-tabs,
+.rt-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.dock-tab,
+.rt-tab {
+  height: 31px;
+  padding: 0 14px;
+  border-width: 0 1px 0 0;
+  background: #f2f0ed;
+  font-size: 12px;
+}
+.dock-tab.active,
+.rt-tab.active {
+  background: #fff;
+  color: #cc0000;
+  font-weight: 700;
+}
+.dock-toggle {
+  height: 26px;
+  margin-right: 6px;
+  padding: 0 10px;
+}
+.dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.workbench-dock.collapsed .dock-body {
+  display: none;
+}
+.dock-panel,
+.rt-panel {
+  display: none;
+}
+.dock-panel.active,
+.rt-panel.active {
+  display: block;
+}
+.right-tabs-card {
+  margin-top: 12px;
+  border-top: 1px solid #d0ccc6;
+}
+.rt-panel {
+  padding-top: 10px;
+}
+.dock-placeholder {
+  padding: 12px 16px;
+  color: #888;
+  font-size: 12px;
+}
+.wb-dock {
+  margin-top: 12px;
+  border: 1px solid #d0ccc6;
+  background: #fff;
+  padding: 10px;
+  border-radius: 0;
+}
+.dock-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(280px, 1fr) minmax(280px, 1fr);
+  gap: 12px;
+}
+.dock-panel {
+  border: 1px solid #d0ccc6;
+  background: #fbfaf9;
+  padding: 10px;
+  min-width: 0;
+}
+.dock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.dock-status {
+  margin-top: 8px;
+  color: #888;
+  font-size: 12px;
+}
+.sweep-chart {
+  margin-top: 10px;
+  max-height: 380px;
+  overflow: auto;
+}
+.sweep-svg-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
 @media (max-width: 1100px) {
+  .stage1-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
   .form-horizontal {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .workbench-grid {
     grid-template-columns: 1fr;
   }
+  .workbench-cols {
+    flex-direction: column;
+    flex: none;
+    overflow: visible;
+  }
+  .col-left,
+  .col-mid,
+  .col-right {
+    width: 100%;
+    flex: 1 1 auto;
+    overflow: visible;
+  }
+  .wb-handle {
+    display: none;
+  }
   .workbench-grid .form-horizontal {
     grid-template-columns: 1fr;
   }
   .topology-stage {
     grid-template-columns: 1fr !important;
+  }
+  .dock-grid {
+    grid-template-columns: 1fr;
+  }
+  .workbench-dock {
+    height: auto;
+    min-height: 140px;
+  }
+  .workbench-dock.collapsed {
+    height: 32px;
+    min-height: 32px;
   }
 }
 """
@@ -654,16 +1045,51 @@ def main(*, native: bool = False) -> None:
                 _render_hero(ui, state, on_reset, on_recalculate)
                 # 错误横幅置顶：紧跟顶栏，无需滚动即可看到校验/计算失败原因
                 if state.error_message:
-                    ui.html(f'<div class="error-banner">{state.error_message}</div>')
+                    ui.html(f'<div class="error-banner">{escape(state.error_message)}</div>')
                 if state.dual_result is not None:
-                    with ui.element("div").classes("workbench-grid"):
-                        _render_input_column(ui, state, on_recalculate, on_reset, on_select_group)
-                        _render_topology_column(ui, state, linked_block_ids, _handle_bridge_event)
-                        _render_detail_column(ui, state, detail_model, summary, on_pin, on_unpin, on_select_block)
+                    render_workbench(
+                        ui,
+                        state,
+                        detail_model,
+                        summary,
+                        linked_block_ids,
+                        on_recalculate,
+                        on_reset,
+                        on_select_group,
+                        on_select_block,
+                        _handle_bridge_event,
+                        on_pin,
+                        on_unpin,
+                    )
 
         render()
 
     ui.run(**_run_kwargs(native))
+
+
+def render_workbench(
+    ui: Any,
+    state: WorkbenchState,
+    detail_model: DetailModel | None,
+    summary: list[SummaryEntry],
+    linked_block_ids: tuple[str, ...],
+    on_recalculate: Callable[[], None],
+    on_reset: Callable[[], None],
+    on_select_group: Callable[[str], None],
+    on_select_block: Callable[[str], None],
+    topology_bridge_handler: Callable[[Any], None],
+    on_pin: Callable[[WatchItem], None],
+    on_unpin: Callable[[str], None],
+) -> None:
+    """渲染全宽三栏工作台与底部 dock。"""
+    with ui.element("div").classes("workbench-cols"):
+        _render_input_column(ui, state, on_recalculate, on_reset, on_select_group, on_select_block)
+        ui.html('<div class="wb-handle" data-resize="left"></div>')
+        _render_topology_column(ui, state, linked_block_ids, topology_bridge_handler)
+        ui.html('<div class="wb-handle" data-resize="right"></div>')
+        _render_detail_column(ui, state, detail_model, summary, on_pin, on_select_block)
+    _render_dock(ui, state, on_unpin)
+    ui.run_javascript(get_workbench_layout_js())
 
 
 def _render_input_column(
@@ -672,13 +1098,18 @@ def _render_input_column(
     on_recalculate: Callable[[], None],
     on_reset: Callable[[], None],
     on_select_group: Callable[[str], None],
+    on_select_block: Callable[[str], None],
 ) -> None:
-    """渲染三栏左侧输入列。"""
-    with ui.element("div").classes("workbench-column form-card"):
-        ui.html('<div class="section-title">Input</div>')
-        _render_form_panel(ui, state, on_recalculate, on_select_group=on_select_group)
-        _render_dual_extras_form_group(ui, state, state.form_data["dual_extras"], on_select_group)
-        with ui.row().classes("w-full gap-2"):
+    """渲染左栏模块树与选中块输入。"""
+    with ui.element("div").classes("workbench-column form-card col-left"):
+        values = build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
+        ui.html(build_module_tree_html(selected_block_id=state.selection.selected_block_id, block_values=values))
+        bridge = ui.element("div").style("display:none")
+        bridge.on("tree_select_event", lambda e: on_select_block(_parse_tree_event_block_id(e.args)), ["detail"])
+        ui.run_javascript(get_module_tree_bind_js(bridge.id))
+        with ui.element("div").classes("selected-input-panel"):
+            _render_selected_input_group(ui, state, on_recalculate, on_select_group)
+        with ui.row().classes("w-full gap-2 input-actions"):
             ui.button("恢复示例", on_click=on_reset).props("outline color=grey-8")
             ui.button("重新计算", on_click=on_recalculate).props("color=red-8")
 
@@ -690,20 +1121,281 @@ def _render_topology_column(
     bridge_handler: Callable[[Any], None],
 ) -> None:
     """渲染三栏中间拓扑列。"""
-    with ui.element("div").classes("workbench-column topology-container"):
+    with ui.element("div").classes("workbench-column topology-container col-mid"):
         values = build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
-        ui.html(
-            render_topology_html(
-                values,
-                selected_block_id=state.selection.selected_block_id,
-                linked_block_ids=linked_block_ids,
-                bearing_fix_flags=build_bearing_fix_flags(state.dual_input_data),
-            )
-        )
+        ui.html(build_zoom_toolbar_html())
+        with ui.element("div").classes("topology-scroll-area"):
+            with ui.element("div").classes("topology-scale-frame"):
+                with ui.element("div").classes("topology-zoom-content"):
+                    ui.html(
+                        render_topology_html(
+                            values,
+                            selected_block_id=state.selection.selected_block_id,
+                            linked_block_ids=linked_block_ids,
+                            bearing_fix_flags=build_bearing_fix_flags(state.dual_input_data),
+                        )
+                    )
+                    selected = state.selection.selected_block_id
+                    if selected is not None:
+                        layout = build_shaft_layout(selected, state.input_data, state.extras)
+                        if layout is not None:
+                            ui.html(
+                                f'<div class="shaftbox"><div class="shaftbox-h">{escape(layout.name)}</div>'
+                                f"{render_shaft_svg(layout)}</div>"
+                            )
         bridge = ui.element("div").style("display:none")
         bridge.on("block_event", bridge_handler, ["detail"])
         bind_js = get_topology_bind_js(bridge.id)
         ui.run_javascript(bind_js)
+
+
+def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]) -> None:
+    """渲染底部 dock：Watch、Sweep 与导出。"""
+    # build_dock_shell_html 负责稳定输出 dock tab/data 属性；实际内容用原生 NiceGUI 元素承载回调。
+    _ = build_dock_shell_html("watch", "", "", "")
+    with ui.element("div").classes("workbench-dock"):
+        ui.html(
+            '<div class="dock-header">'
+            '<div class="dock-tabs">'
+            '<button data-dock-tab="watch" class="dock-tab active" type="button">WATCH 监视</button>'
+            '<button data-dock-tab="sweep" class="dock-tab" type="button">SWEEP 扫描</button>'
+            '<button data-dock-tab="export" class="dock-tab" type="button">导出</button>'
+            "</div>"
+            '<button id="dock-toggle" class="dock-toggle" type="button">收起</button>'
+            "</div>"
+        )
+        with ui.element("div").classes("dock-body"):
+            with ui.element("div").classes("dock-panel active").props("data-dock-panel=watch"):
+                ui.html('<div class="subgroup-title">Watch</div>')
+                _render_watch_panel(ui, state.watch_state, on_unpin)
+
+            with ui.element("div").classes("dock-panel").props("data-dock-panel=sweep"):
+                ui.html('<div class="subgroup-title">Sweep</div>')
+                graph_for_options = _build_dual_pinion_graph_structure()
+                _set_static_inputs(graph_for_options, state.dual_input_data)
+                options = build_sweep_param_options(graph_for_options)
+                if not options:
+                    ui.label("当前 graph 没有可直接 set_input 的数值静态端口。").classes("text-sm text-grey-6")
+                else:
+                    labels = [option["label"] for option in options]
+                    selected_param = ui.select(labels, value=labels[0], label="扫描参数").props("outlined dense")
+                    chart_box = ui.html('<div class="dock-status">选择参数后执行扫描。</div>').classes("sweep-chart")
+                    status = ui.label("").classes("dock-status")
+
+                    def _run_sweep() -> None:
+                        chosen = next((option for option in options if option["label"] == selected_param.value), None)
+                        if chosen is None:
+                            status.set_text("没有匹配的扫描参数。")
+                            return
+                        current = float(chosen["current"])
+                        start, end = _sweep_bounds(current)
+
+                        def graph_factory():
+                            graph = _build_dual_pinion_graph_structure()
+                            _set_static_inputs(graph, state.dual_input_data)
+                            return graph
+
+                        watch_items = list(state.watch_state.items) or _default_sweep_watch_items()
+                        config = SweepConfig(
+                            target_block=chosen["block_id"],
+                            target_param=chosen["param"],
+                            start=start,
+                            end=end,
+                            steps=7,
+                            watch_items=watch_items,
+                        )
+                        df = execute_sweep(graph_factory, config)
+                        chart_box.set_content(render_sweep_chart_html(df, chosen["param"]))
+                        status.set_text(f"已完成 {chosen['label']} 扫描，共 {len(df)} 点。")
+
+                    ui.button("执行扫描", on_click=_run_sweep).props("dense size=sm color=red-8")
+
+            with ui.element("div").classes("dock-panel").props("data-dock-panel=export"):
+                ui.html('<div class="subgroup-title">Export</div>')
+                status = ui.label("").classes("dock-status")
+
+                def _export_payload() -> tuple[str, BlockResult | None, dict[str, dict[str, object]]]:
+                    block_id = state.selection.selected_block_id or ""
+                    if state.dual_result is None or not block_id:
+                        status.set_text("请先选择一个可导出的模块。")
+                        return block_id, None, {}
+                    export_block_id = BEARING_WATCH_MAP.get(block_id, (block_id, ""))[0]
+                    results = build_dual_pinion_block_results(state.dual_input_data, state.dual_result)
+                    result = results.get(export_block_id)
+                    if result is None:
+                        status.set_text(f"{block_id} 没有可导出的计算结果。")
+                        return export_block_id, None, {}
+                    graph = _build_dual_pinion_graph_structure()
+                    static_inputs = build_dual_pinion_static_inputs(state.dual_input_data)
+                    input_info = _build_block_input_info_from_graph(
+                        export_block_id,
+                        graph,
+                        results,
+                        static_inputs,
+                    )
+                    return export_block_id, result, input_info
+
+                def _download_markdown() -> None:
+                    block_id, result, input_info = _export_payload()
+                    if result is None:
+                        return
+                    ui.download(
+                        export_block_markdown(block_id, result, input_info).encode("utf-8"),
+                        f"{block_id}.md",
+                    )
+                    status.set_text(f"已生成 {block_id}.md。")
+
+                def _download_json() -> None:
+                    block_id, result, input_info = _export_payload()
+                    if result is None:
+                        return
+                    ui.download(
+                        export_block_json(block_id, result, input_info).encode("utf-8"),
+                        f"{block_id}.json",
+                    )
+                    status.set_text(f"已生成 {block_id}.json。")
+
+                def _download_watch_csv() -> None:
+                    ui.download(
+                        export_watch_csv(state.watch_state.current_values).encode("utf-8"),
+                        "watch.csv",
+                    )
+                    status.set_text("已生成 watch.csv。")
+
+                with ui.element("div").classes("dock-actions"):
+                    ui.button("导出 Markdown", on_click=_download_markdown).props("outline dense size=sm color=grey-8")
+                    ui.button("导出 JSON", on_click=_download_json).props("outline dense size=sm color=grey-8")
+                    ui.button("导出 Watch CSV", on_click=_download_watch_csv).props(
+                        "outline dense size=sm color=grey-8"
+                    )
+
+
+def _sweep_bounds(current: float) -> tuple[float, float]:
+    """按当前值生成稳定的扫描范围。"""
+    if current == 0.0:
+        return -1.0, 1.0
+    span = abs(current) * 0.5
+    return current - span, current + span
+
+
+def _default_sweep_watch_items() -> list[WatchItem]:
+    """没有 Pin 项时提供默认扫描观测点，保证执行后有曲线。"""
+    return [
+        WatchItem("motor", "output_torque_Nm", None, "motor.output_torque_Nm"),
+        WatchItem("worm_mesh", "output_torque_Nm", None, "worm_mesh.output_torque_Nm"),
+        WatchItem("rack", "net_travel_force_N", None, "rack.net_travel_force_N"),
+    ]
+
+
+def _parse_tree_event_block_id(args: Any) -> str:
+    """解析模块树桥接事件中的 block_id。"""
+    if not isinstance(args, dict):
+        return ""
+    payload = args.get("detail", args)
+    if not isinstance(payload, dict):
+        return ""
+    block_id = payload.get("blockId", "")
+    return block_id if isinstance(block_id, str) else ""
+
+
+def _parse_dock_unpin_label(args: Any) -> str:
+    """解析 dock 取消固定事件中的 Watch 标签。"""
+    if not isinstance(args, dict):
+        return ""
+    payload = args.get("detail", args)
+    if not isinstance(payload, dict):
+        return ""
+    label = payload.get("label", "")
+    return label if isinstance(label, str) else ""
+
+
+def _render_selected_input_group(
+    ui: Any,
+    state: WorkbenchState,
+    on_recalculate: Callable[[], None],
+    on_select_group: Callable[[str], None],
+) -> None:
+    """只渲染当前选中 block 对应的一组输入。"""
+    del on_recalculate
+    block_id = state.selection.selected_block_id
+    group_key = form_group_for_block(block_id) if block_id is not None else None
+    form_data = state.form_data
+    extras_data = form_data["dual_extras"]
+
+    if group_key is None:
+        ui.html('<div class="dock-placeholder">从模块树或拓扑中选择一个模块后，这里显示对应输入。</div>')
+        return
+    if group_key == "worm_mesh":
+        _render_mesh_form_group(
+            ui,
+            "worm_mesh",
+            "蜗杆蜗轮啮合",
+            form_data["worm_mesh"],
+            group_class=form_group_state_class(state, "worm_mesh"),
+            on_select_group=on_select_group,
+        )
+        return
+    if group_key == "helical_mesh":
+        _render_mesh_form_group(
+            ui,
+            "helical_mesh",
+            "齿轮齿条啮合",
+            form_data["helical_mesh"],
+            group_class=form_group_state_class(state, "helical_mesh"),
+            on_select_group=on_select_group,
+        )
+        return
+    if group_key == "worm_support":
+        _render_support_form_group(
+            ui,
+            "worm_support",
+            "蜗杆轴支承",
+            form_data["worm_support"],
+            group_class=form_group_state_class(state, "worm_support"),
+            on_select_group=on_select_group,
+        )
+        return
+    if group_key == "wheel_support":
+        _render_support_form_group(
+            ui,
+            "wheel_support",
+            "蜗轮轴支承",
+            form_data["wheel_support"],
+            group_class=form_group_state_class(state, "wheel_support"),
+            on_select_group=on_select_group,
+        )
+        return
+    if group_key == "dual_extras.driver_input_torque_Nm":
+        with ui.element("div").classes(f"form-group {form_group_state_class(state, group_key)}".strip()):
+            _render_group_title(ui, "驾驶员输入", group_key, on_select_group)
+            _render_number_field(
+                ui,
+                "Driver torque [Nm]",
+                extras_data,
+                ("driver_input_torque_Nm",),
+                extras_data["driver_input_torque_Nm"],
+            )
+        return
+    if group_key == "dual_extras.input_pinion_support":
+        _render_support_form_group(
+            ui,
+            group_key,
+            "输入小齿轮支承",
+            extras_data["input_pinion_support"],
+            group_class=form_group_state_class(state, group_key),
+            on_select_group=on_select_group,
+        )
+        return
+    if group_key == "dual_extras.rack":
+        rack = extras_data["rack"]
+        with ui.element("div").classes(f"form-group {form_group_state_class(state, group_key)}".strip()):
+            _render_group_title(ui, "齿条支承", group_key, on_select_group)
+            _render_number_field(ui, "Rack support 1 [mm]", rack, ("support_1_position_u_mm",), rack["support_1_position_u_mm"])
+            _render_number_field(ui, "Rack support 2 [mm]", rack, ("support_2_position_u_mm",), rack["support_2_position_u_mm"])
+            _render_number_field(ui, "Tie rod split [-]", rack, ("tie_rod_split",), rack["tie_rod_split"])
+        return
+
+    ui.html(f'<div class="dock-placeholder">当前模块暂未映射输入组：{escape(group_key)}</div>')
 
 
 def _render_detail_column(
@@ -712,11 +1404,10 @@ def _render_detail_column(
     detail_model: DetailModel | None,
     summary: list[SummaryEntry],
     on_pin: Callable[[WatchItem], None],
-    on_unpin: Callable[[str], None],
     on_select_block: Callable[[str], None],
 ) -> None:
-    """渲染三栏右侧详情/摘要与常驻观测区。"""
-    with ui.element("div").classes("workbench-column detail-card"):
+    """渲染三栏右侧只读详情/摘要。"""
+    with ui.element("div").classes("workbench-column detail-card col-right"):
         if detail_model is None:
             ui.html('<div class="section-title">Summary</div>')
             for entry in summary:
@@ -726,18 +1417,18 @@ def _render_detail_column(
                 ):
                     warning = '<span style="color:#d4a843;">●</span>' if entry.has_warning else ""
                     ui.html(
-                        f'<div class="group-title">{entry.title} {warning}</div>'
-                        f'<div class="kv-value">{entry.headline_label}: '
-                        f"{entry.headline_value:,.2f} {entry.headline_unit}</div>"
+                        f'<div class="group-title">{escape(entry.title)} {warning}</div>'
+                        f'<div class="kv-value">{escape(entry.headline_label)}: '
+                        f"{entry.headline_value:,.2f} {escape(entry.headline_unit)}</div>"
                     )
         else:
-            ui.html(f'<div class="section-title">{detail_model.title}</div>')
+            ui.html(f'<div class="section-title">{escape(detail_model.title)}</div>')
             for metric in detail_model.key_metrics:
                 with ui.element("div").classes("popup-row"):
-                    ui.html(f'<div class="popup-label">{metric.label}</div>')
+                    ui.html(f'<div class="popup-label">{escape(metric.label)}</div>')
                     ui.html(
                         f'<div class="popup-value">{metric.raw_value:,.2f} '
-                        f'<span style="color:#888;font-size:10px;">{metric.unit}</span></div>'
+                        f'<span style="color:#888;font-size:10px;">{escape(metric.unit)}</span></div>'
                     )
                     if metric.watch_item is not None:
                         ui.button(
@@ -745,10 +1436,9 @@ def _render_detail_column(
                             on_click=lambda _event, item=metric.watch_item: on_pin(item),
                         ).props("outline dense size=sm color=red-8")
             if detail_model.source_note:
-                ui.html(f'<div class="detail-section">{detail_model.source_note}</div>')
+                ui.html(f'<div class="detail-section">{escape(detail_model.source_note)}</div>')
             if detail_model.content is not None:
                 _render_detail_content_sections(ui, detail_model, on_pin)
-        _render_watch_panel(ui, state.watch_state, on_unpin)
 
 
 def _render_detail_content_sections(
@@ -756,21 +1446,26 @@ def _render_detail_content_sections(
     detail_model: DetailModel,
     on_pin: Callable[[WatchItem], None],
 ) -> None:
-    """把 DrawerContent 四段改为右栏垂直铺开。"""
+    """把 DrawerContent 渲染为右栏只读标签页。"""
     assert detail_model.content is not None
-    sections = [
-        ("输入参数", detail_model.content.input_html),
-        ("公式代入", detail_model.content.trace_html),
-        ("输出结果", detail_model.content.output_html),
-        ("校核报警", detail_model.content.checks_html),
-    ]
-    for title, html in sections:
-        with ui.element("div").classes("detail-section"):
-            ui.html(f'<div class="subgroup-title">{title}</div>')
-            if title == "输出结果" and detail_model.output_rows:
-                _render_detail_output_rows(ui, detail_model.output_rows, on_pin)
-            else:
-                ui.html(html)
+    ui.html(
+        '<div class="right-tabs-card">'
+        '<div class="rt-tabs">'
+        '<button data-rt-tab="out" class="rt-tab active" type="button">输出结果</button>'
+        '<button data-rt-tab="trace" class="rt-tab" type="button">公式代入</button>'
+        '<button data-rt-tab="checks" class="rt-tab" type="button">校核报警</button>'
+        "</div>"
+        "</div>"
+    )
+    with ui.element("div").classes("rt-panel active").props("data-rt-panel=out"):
+        if detail_model.output_rows:
+            _render_detail_output_rows(ui, detail_model.output_rows, on_pin)
+        else:
+            ui.html(detail_model.content.output_html)
+    with ui.element("div").classes("rt-panel").props("data-rt-panel=trace"):
+        ui.html(detail_model.content.trace_html)
+    with ui.element("div").classes("rt-panel").props("data-rt-panel=checks"):
+        ui.html(detail_model.content.checks_html)
 
 
 def _render_detail_output_rows(
@@ -781,8 +1476,8 @@ def _render_detail_output_rows(
     """用 NiceGUI 原生按钮渲染输出行，确保 Pin 回调真实接线。"""
     for row in rows:
         with ui.element("div").classes("popup-row detail-output-row"):
-            ui.html(f'<div class="popup-label">{row.label}</div>')
-            ui.html(f'<div class="popup-value">{row.value_text}</div>')
+            ui.html(f'<div class="popup-label">{escape(row.label)}</div>')
+            ui.html(f'<div class="popup-value">{escape(row.value_text)}</div>')
             if row.watch_item is not None:
                 ui.button(
                     "Pin",
@@ -796,16 +1491,21 @@ def _render_watch_panel(ui: Any, state: WatchPanelState, on_unpin: Callable[[str
         if not state.items:
             ui.label("No watched items. Click [Pin] on any value to add.").classes("text-sm text-grey-6")
             return
-        with ui.element("div").classes("watch-list"):
-            for item in state.items:
-                value_text = format_watch_value(state.current_values.get(item.label, float("nan")))
-                with ui.element("div").classes("watch-chip"):
-                    ui.html(f'<div class="watch-chip-label">{item.label}</div>')
-                    ui.html(f'<div class="watch-chip-value">{value_text}</div>')
-                    ui.button(
-                        "Unpin",
-                        on_click=lambda _event, label=item.label: on_unpin(label),
-                    ).props("flat dense size=sm color=grey-7")
+        chip_html = ['<div class="watch-list">']
+        for item in state.items:
+            value_text = format_watch_value(state.current_values.get(item.label, float("nan")))
+            chip_html.append(
+                '<div class="watch-chip">'
+                f'<div class="watch-chip-label">{escape(item.label)}</div>'
+                f'<div class="watch-chip-value">{escape(value_text)}</div>'
+                f'<button class="watch-unpin" data-watch-unpin="{escape(item.label)}" type="button">Unpin</button>'
+                "</div>"
+            )
+        chip_html.append("</div>")
+        ui.html("".join(chip_html))
+        bridge = ui.element("div").style("display:none")
+        bridge.on("dock_unpin_event", lambda e: on_unpin(_parse_dock_unpin_label(e.args)), ["detail"])
+        ui.run_javascript(get_dock_unpin_bind_js(bridge.id))
 
 
 def _render_hero(ui: Any, state: WorkbenchState, on_reset: Any, on_recalculate: Any) -> None:
@@ -907,8 +1607,8 @@ def _render_dual_extras_form_group(
         support = extras_data["input_pinion_support"]
         ui.html(
             '<div class="kv-label">默认支承</div>'
-            f'<div class="kv-value">{support["left_bearing"]["name"]} / '
-            f'{support["right_bearing"]["name"]} · {support["arrangement"]}</div>'
+            f'<div class="kv-value">{escape(str(support["left_bearing"]["name"]))} / '
+            f'{escape(str(support["right_bearing"]["name"]))} · {escape(str(support["arrangement"]))}</div>'
         )
 
         _render_group_title(ui, "齿条支承", "dual_extras.rack", on_select_group)

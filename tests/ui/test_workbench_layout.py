@@ -1,0 +1,59 @@
+from epsloadpath.ui.workbench_layout import (
+    build_dock_shell_html,
+    build_zoom_toolbar_html,
+    get_module_tree_bind_js,
+    get_workbench_layout_js,
+)
+
+
+def test_zoom_toolbar_has_three_controls():
+    html = build_zoom_toolbar_html()
+
+    assert 'id="topo-zoom-in"' in html
+    assert 'id="topo-zoom-out"' in html
+    assert 'id="topo-zoom-reset"' in html
+    assert 'id="topo-zoom-level"' in html
+
+
+def test_dock_shell_marks_active_tab_and_panels():
+    html = build_dock_shell_html("sweep", "W", "S", "E")
+
+    assert 'data-dock-tab="watch"' in html
+    assert 'data-dock-tab="sweep"' in html
+    assert 'data-dock-tab="export"' in html
+    assert 'data-dock-panel="sweep"' in html
+    assert 'data-dock-tab="sweep" class="dock-tab active"' in html
+    assert 'id="dock-toggle"' in html
+    assert ">W<" in html and ">S<" in html and ">E<" in html
+
+
+def test_layout_js_covers_zoom_resize_collapse_tabs_and_persistence():
+    js = get_workbench_layout_js()
+
+    assert "--topology-user-scale" in js
+    assert "--topology-fit-scale" in js
+    assert "--topology-scale" in js
+    assert "--col-left-w" in js
+    assert "--col-right-w" in js
+    assert "data-rt-tab" in js
+    assert "data-dock-tab" in js
+    assert "localStorage" in js
+    assert ".topology-scroll-area" in js
+    assert ".topology-scale-frame" in js
+    assert ".topology-zoom-content" in js
+    assert ".col-left-rail" in js
+    assert "eps.wb.dockTab" in js
+    assert "eps.wb.rightTab" in js
+    assert "0.4" in js and "2" in js
+
+
+def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
+    js = get_module_tree_bind_js(bridge_element_id=77)
+
+    assert "data-tree-block" in js
+    assert "tree_select_event" in js
+    assert "treeBridgeId = '77'" in js
+    assert "getHtmlElement(Number(bridgeId))" in js
+    assert "dispatchEvent(new CustomEvent('tree_select_event'" in js
+    assert "$emit(" not in js
+    assert "getElement(" not in js

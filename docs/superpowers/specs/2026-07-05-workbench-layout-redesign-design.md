@@ -88,7 +88,7 @@
 - **新增**: 缩放工具条(⊕ ⊖ 重置 + 百分比);画布 `transform: scale()`;容器 `overflow: auto` 支持平移;去掉 `overflow: hidden`。
 - **新增内嵌轴图** `[需新增数据映射]`: 选中轴类块(`worm_shaft` / `wheel_shaft` / `input_pinion_shaft`)时,拓扑下方内嵌该轴受力示意(FIX/FLT 轴承符号 + 啮合力作用点 + 真实比例位置)。
   - 渲染器 `render_shaft_svg` 与 `ShaftLayout(name, points=[ShaftPoint(label, position_x_mm, point_type)])` 已就绪。
-  - **本轮需新增** `build_shaft_layout(block_id, result, input_info) -> ShaftLayout`:从该轴的支承输入(`left/right_bearing_x_mm`、支承布置 FIX/FLT)+ 啮合位置 + 反力结果,构造 `ShaftPoint` 列表。
+  - **本轮需新增** `build_shaft_layout(block_id, stage1, extras) -> ShaftLayout | None`:从 `Stage1Input` / `DualPinionExtras` 中读取支承输入(`left/right_bearing.position_x_mm`、支承布置 FIX/FLT)+ 啮合位置,构造 `ShaftPoint` 列表。轴图先表达几何/作用点位置,反力数值仍由右栏详情与 Watch 负责。
   - 非轴类块(mesh / 轴承 / 电机 / 齿条)不显示轴图。
 
 ### 右栏 · 选中模块结果(只读复核)

@@ -314,19 +314,23 @@ def get_topology_bind_js(bridge_element_id: int) -> str:
 	  if (!container) {{ console.warn('topology-container not found'); return; }}
 	  var bridge = getHtmlElement({bridge_element_id});
 	  if (!bridge) {{ console.warn('topology bridge not found'); return; }}
-	  function fitTopology() {{
-	    var canvas = container.querySelector('.topology-canvas');
+	  function fitTopology(target) {{
+	    var canvas = target.querySelector('.topology-canvas');
+	    var frame = container.querySelector('.topology-scale-frame');
 	    if (!canvas) return;
 	    var padding = 32;
-	    var available = Math.max(1, container.clientWidth - padding);
+	    var available = Math.max(1, target.clientWidth - padding);
 	    var scale = Math.min(1, available / {_WIDTH});
-	    container.style.setProperty('--topology-scale', String(scale));
-	    container.style.minHeight = Math.ceil({_HEIGHT} * scale + padding) + 'px';
+	    target.style.setProperty('--topology-fit-scale', String(scale));
+	    target.style.minHeight = Math.ceil({_HEIGHT} * scale + padding) + 'px';
 	  }}
-	  fitTopology();
-	  if (!container._topoResizeBound) {{
-	    container._topoResizeBound = true;
-	    window.addEventListener('resize', fitTopology);
+	  fitTopology(container);
+	  if (!window.__epsTopologyResizeBound) {{
+	    window.__epsTopologyResizeBound = true;
+	    window.addEventListener('resize', function() {{
+	      document.querySelectorAll('.topology-container').forEach(fitTopology);
+	      if (window.__epsUpdateTopologyScaleFrame) window.__epsUpdateTopologyScaleFrame();
+	    }});
 	  }}
 	  function emitBlockEvent(detail) {{
 	    bridge.dispatchEvent(new CustomEvent('block_event', {{

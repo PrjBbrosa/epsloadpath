@@ -137,12 +137,56 @@ def test_reset_to_default_state_preserves_watch_items_and_refreshes_values():
     assert reset_state.selection.linked_group is None
 
 
-def test_app_css_clips_scaled_topology_without_horizontal_scroll():
+def test_app_css_allows_scaled_topology_scroll_area():
     assert ".topology-container" in APP_CSS
-    assert "overflow: hidden" in APP_CSS
-    assert "overflow-x: auto" not in APP_CSS
+    assert ".topology-scroll-area" in APP_CSS
+    assert ".topology-scale-frame" in APP_CSS
+    assert "overflow: auto" in APP_CSS
+    assert ".topology-container {\n  position: relative;" in APP_CSS
     assert ".form-group-selected" in APP_CSS
     assert ".detail-output-row" in APP_CSS
+
+
+def test_app_css_is_full_width_without_1260_cap():
+    assert "max-width: 1260px" not in APP_CSS
+    assert ".stage1-shell" in APP_CSS
+
+
+def test_app_css_defines_flex_three_columns_with_bounds_and_dock():
+    assert ".workbench-cols" in APP_CSS
+    assert ".col-left" in APP_CSS
+    assert ".col-mid" in APP_CSS
+    assert ".col-right" in APP_CSS
+    assert ".wb-handle" in APP_CSS
+    assert ".col-left.collapsed" in APP_CSS
+    assert ".workbench-dock" in APP_CSS
+    assert "min-width: 360px" in APP_CSS
+    assert ".col-left,\n  .col-mid,\n  .col-right" in APP_CSS
+    assert "width: 100%" in APP_CSS
+
+
+def test_input_column_and_workbench_accept_block_selection_bridge():
+    source = inspect.getsource(app_module._render_input_column)
+    render_source = inspect.getsource(app_module.render_workbench)
+
+    assert "on_select_block" in str(inspect.signature(app_module._render_input_column))
+    assert "on_select_block" in str(inspect.signature(app_module.render_workbench))
+    assert "build_module_tree_html" in source
+    assert "get_module_tree_bind_js" in source
+    assert "tree_select_event" in source
+    assert "on_select_block" in render_source
+
+
+def test_detail_sections_are_read_only_tabs_without_input_or_watch_panel():
+    source = inspect.getsource(app_module._render_detail_content_sections)
+    detail_source = inspect.getsource(app_module._render_detail_column)
+
+    assert "data-rt-tab" in source
+    assert "输出结果" in source
+    assert "公式代入" in source
+    assert "校核报警" in source
+    assert "输入参数" not in source
+    assert "_render_watch_panel" not in detail_source
 
 
 def test_recalculate_preserves_selection_and_reads_dual_extras():

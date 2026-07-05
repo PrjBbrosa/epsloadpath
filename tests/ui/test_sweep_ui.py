@@ -2,10 +2,11 @@ import pandas as pd
 from epsloadpath.ui.sweep import render_sweep_chart_html
 
 
-def test_sweep_chart_html_contains_plotly():
+def test_sweep_chart_html_contains_safe_svg():
     df = pd.DataFrame({"torque_Nm": [1.0, 2.0, 3.0], "motor.T": [1.0, 2.0, 3.0]})
     html = render_sweep_chart_html(df, x_param="torque_Nm")
-    assert "plotly" in html.lower() or "<div" in html
+    assert "<svg" in html
+    assert "<script" not in html.lower()
 
 
 def test_sweep_chart_html_multiple_series():

@@ -1,0 +1,297 @@
+"""工作台布局 HTML 与客户端视图态脚本。"""
+
+from __future__ import annotations
+
+from html import escape
+
+
+def build_zoom_toolbar_html() -> str:
+    """构造拓扑缩放工具条。"""
+    return (
+        '<div class="topology-toolbar">'
+        '<button id="topo-zoom-out" class="topology-tool-btn" type="button" title="缩小">-</button>'
+        '<button id="topo-zoom-reset" class="topology-tool-btn" type="button" title="重置">100%</button>'
+        '<button id="topo-zoom-in" class="topology-tool-btn" type="button" title="放大">+</button>'
+        '<span id="topo-zoom-level" class="topology-zoom-level">100%</span>'
+        "</div>"
+    )
+
+
+def build_dock_shell_html(active_tab: str, watch_html: str, sweep_html: str, export_html: str) -> str:
+    """构造底部 dock 外壳。"""
+    panels = {
+        "watch": ("WATCH 监视", watch_html),
+        "sweep": ("SWEEP 扫描", sweep_html),
+        "export": ("导出", export_html),
+    }
+    active = active_tab if active_tab in panels else "watch"
+    tab_html = "".join(
+        f'<button data-dock-tab="{key}" class="dock-tab{" active" if key == active else ""}" '
+        f'type="button">{escape(label)}</button>'
+        for key, (label, _html) in panels.items()
+    )
+    panel_html = "".join(
+        f'<div data-dock-panel="{key}" class="dock-panel{" active" if key == active else ""}">{html}</div>'
+        for key, (_label, html) in panels.items()
+    )
+    return (
+        '<div class="workbench-dock">'
+        '<div class="dock-header">'
+        f'<div class="dock-tabs">{tab_html}</div>'
+        '<button id="dock-toggle" class="dock-toggle" type="button">收起</button>'
+        "</div>"
+        f'<div class="dock-body">{panel_html}</div>'
+        "</div>"
+    )
+
+
+def get_module_tree_bind_js(bridge_element_id: int) -> str:
+    """返回左栏模块树点击桥接脚本。"""
+    return f"""
+(function() {{
+  var root = document.querySelector('.module-tree');
+  if (!root) return;
+  root.dataset.treeBridgeId = '{bridge_element_id}';
+  if (document.body.dataset.epsModuleTreeBound === '1') return;
+  document.body.dataset.epsModuleTreeBound = '1';
+  document.addEventListener('click', function(event) {{
+    var item = event.target.closest('.module-tree [data-tree-block]');
+    if (!item) return;
+    var owner = item.closest('.module-tree');
+    var bridgeId = owner && owner.dataset.treeBridgeId;
+    var bridge = bridgeId ? getHtmlElement(Number(bridgeId)) : null;
+    if (!bridge) {{ console.warn('module tree bridge not found'); return; }}
+    bridge.dispatchEvent(new CustomEvent('tree_select_event', {{
+      detail: {{ blockId: item.getAttribute('data-tree-block') }},
+      bubbles: true
+    }}));
+  }});
+}})();
+"""
+
+
+def get_dock_unpin_bind_js(bridge_element_id: int) -> str:
+    """返回 dock 中 Watch 取消固定的桥接脚本。"""
+    return f"""
+(function() {{
+  var root = document.querySelector('.workbench-dock');
+  if (!root) return;
+  root.dataset.dockUnpinBridgeId = '{bridge_element_id}';
+  if (document.body.dataset.epsDockUnpinBound === '1') return;
+  document.body.dataset.epsDockUnpinBound = '1';
+  document.addEventListener('click', function(event) {{
+    var button = event.target.closest('.workbench-dock [data-watch-unpin]');
+    if (!button) return;
+    var owner = button.closest('.workbench-dock');
+    var bridgeId = owner && owner.dataset.dockUnpinBridgeId;
+    var bridge = bridgeId ? getHtmlElement(Number(bridgeId)) : null;
+    if (!bridge) {{ console.warn('dock unpin bridge not found'); return; }}
+    bridge.dispatchEvent(new CustomEvent('dock_unpin_event', {{
+      detail: {{ label: button.getAttribute('data-watch-unpin') }},
+      bubbles: true
+    }}));
+  }});
+}})();
+"""
+
+
+def get_workbench_layout_js() -> str:
+    """返回工作台客户端布局脚本。"""
+    return """
+(function() {
+  var storage = window.localStorage;
+  var root = document.querySelector('.stage1-shell');
+  var cols = document.querySelector('.workbench-cols');
+  var scrollArea = document.querySelector('.topology-scroll-area');
+  var frame = document.querySelector('.topology-scale-frame');
+  var zoomContent = document.querySelector('.topology-zoom-content');
+  var canvas = document.querySelector('.topology-canvas');
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function numberFromStorage(key, fallback) {
+    var raw = storage.getItem(key);
+    var parsed = raw === null ? NaN : Number(raw);
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+
+  function setUserScale(value) {
+    var userScale = clamp(value, 0.4, 2);
+    document.documentElement.style.setProperty('--topology-user-scale', String(userScale));
+    document.querySelectorAll('.topology-container').forEach(function(container) {
+      container.style.setProperty('--topology-user-scale', String(userScale));
+    });
+    storage.setItem('eps.wb.topologyUserScale', String(userScale));
+    updateTopologyScaleFrame();
+  }
+
+  function currentUserScale() {
+    return numberFromStorage('eps.wb.topologyUserScale', 1);
+  }
+
+  function currentFitScale() {
+    var owner = document.querySelector('.topology-container') || document.documentElement;
+    var raw = getComputedStyle(owner).getPropertyValue('--topology-fit-scale');
+    var parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  }
+
+  function updateTopologyScaleFrame() {
+    if (!frame) return;
+    var content = zoomContent || canvas;
+    if (!content) return;
+    var container = document.querySelector('.topology-container');
+    var userScale = currentUserScale();
+    var fitScale = currentFitScale();
+    var scale = fitScale * userScale;
+    if (container) container.style.setProperty('--topology-scale', String(scale));
+    document.documentElement.style.setProperty('--topology-scale', String(scale));
+    frame.style.width = Math.ceil(content.offsetWidth * scale) + 'px';
+    frame.style.height = Math.ceil(content.offsetHeight * scale) + 'px';
+    var label = document.getElementById('topo-zoom-level');
+    if (label) label.textContent = Math.round(userScale * 100) + '%';
+  }
+
+  function activateTab(tabSelector, panelSelector, key) {
+    if (!key) return;
+    var tab = document.querySelector(tabSelector + '[data-' + (tabSelector.indexOf('dock') >= 0 ? 'dock' : 'rt') + '-tab=\"' + key + '\"]');
+    var panel = document.querySelector(panelSelector + '[data-' + (panelSelector.indexOf('dock') >= 0 ? 'dock' : 'rt') + '-panel=\"' + key + '\"]');
+    if (!tab || !panel) return;
+    document.querySelectorAll(tabSelector).forEach(function(item) {
+      item.classList.toggle('active', item === tab);
+    });
+    document.querySelectorAll(panelSelector).forEach(function(item) {
+      item.classList.toggle('active', item === panel);
+    });
+  }
+
+  function applyStoredLayout() {
+    var left = numberFromStorage('eps.wb.colLeft', 260);
+    var right = numberFromStorage('eps.wb.colRight', 360);
+    document.documentElement.style.setProperty('--col-left-w', clamp(left, 200, 360) + 'px');
+    document.documentElement.style.setProperty('--col-right-w', clamp(right, 300, 460) + 'px');
+    setUserScale(currentUserScale());
+    if (storage.getItem('eps.wb.leftCollapsed') === '1') {
+      var leftCol = document.querySelector('.col-left');
+      if (leftCol) leftCol.classList.add('collapsed');
+    }
+    if (storage.getItem('eps.wb.dockCollapsed') === '1') {
+      var dock = document.querySelector('.workbench-dock');
+      if (dock) dock.classList.add('collapsed');
+    }
+    activateTab('[data-dock-tab]', '[data-dock-panel]', storage.getItem('eps.wb.dockTab'));
+    activateTab('[data-rt-tab]', '[data-rt-panel]', storage.getItem('eps.wb.rightTab'));
+  }
+
+  function bindZoom() {
+    var zoomIn = document.getElementById('topo-zoom-in');
+    var zoomOut = document.getElementById('topo-zoom-out');
+    var zoomReset = document.getElementById('topo-zoom-reset');
+    if (zoomIn) zoomIn.addEventListener('click', function() { setUserScale(currentUserScale() + 0.15); });
+    if (zoomOut) zoomOut.addEventListener('click', function() { setUserScale(currentUserScale() - 0.15); });
+    if (zoomReset) zoomReset.addEventListener('click', function() { setUserScale(1); });
+  }
+
+  function bindCollapse() {
+    var button = document.getElementById('left-collapse');
+    var rail = document.querySelector('.col-left-rail');
+    var leftCol = document.querySelector('.col-left');
+    if (!leftCol) return;
+    if (button) button.addEventListener('click', function() {
+      leftCol.classList.toggle('collapsed');
+      storage.setItem('eps.wb.leftCollapsed', leftCol.classList.contains('collapsed') ? '1' : '0');
+    });
+    if (rail) rail.addEventListener('click', function() {
+      leftCol.classList.remove('collapsed');
+      storage.setItem('eps.wb.leftCollapsed', '0');
+    });
+  }
+
+  function bindDock() {
+    var dock = document.querySelector('.workbench-dock');
+    var toggle = document.getElementById('dock-toggle');
+    if (toggle && dock) {
+      toggle.addEventListener('click', function() {
+        dock.classList.toggle('collapsed');
+        storage.setItem('eps.wb.dockCollapsed', dock.classList.contains('collapsed') ? '1' : '0');
+      });
+    }
+    document.querySelectorAll('[data-dock-tab]').forEach(function(tab) {
+      tab.addEventListener('click', function() {
+        var key = tab.getAttribute('data-dock-tab');
+        document.querySelectorAll('[data-dock-tab]').forEach(function(item) {
+          item.classList.toggle('active', item === tab);
+        });
+        document.querySelectorAll('[data-dock-panel]').forEach(function(panel) {
+          panel.classList.toggle('active', panel.getAttribute('data-dock-panel') === key);
+        });
+        storage.setItem('eps.wb.dockTab', key);
+      });
+    });
+  }
+
+  function bindRightTabs() {
+    document.querySelectorAll('[data-rt-tab]').forEach(function(tab) {
+      tab.addEventListener('click', function() {
+        var key = tab.getAttribute('data-rt-tab');
+        document.querySelectorAll('[data-rt-tab]').forEach(function(item) {
+          item.classList.toggle('active', item === tab);
+        });
+        document.querySelectorAll('[data-rt-panel]').forEach(function(panel) {
+          panel.classList.toggle('active', panel.getAttribute('data-rt-panel') === key);
+        });
+        storage.setItem('eps.wb.rightTab', key);
+      });
+    });
+  }
+
+  function bindResizeHandles() {
+    if (!cols || cols._wbResizeBound) return;
+    cols._wbResizeBound = true;
+    document.querySelectorAll('.wb-handle').forEach(function(handle) {
+      handle.addEventListener('pointerdown', function(event) {
+        var target = handle.getAttribute('data-resize');
+        handle.setPointerCapture(event.pointerId);
+        function move(moveEvent) {
+          var rect = cols.getBoundingClientRect();
+          if (target === 'left') {
+            var leftWidth = clamp(moveEvent.clientX - rect.left, 200, 360);
+            document.documentElement.style.setProperty('--col-left-w', leftWidth + 'px');
+            storage.setItem('eps.wb.colLeft', String(leftWidth));
+          }
+          if (target === 'right') {
+            var rightWidth = clamp(rect.right - moveEvent.clientX, 300, 460);
+            document.documentElement.style.setProperty('--col-right-w', rightWidth + 'px');
+            storage.setItem('eps.wb.colRight', String(rightWidth));
+          }
+        }
+        function up(upEvent) {
+          handle.releasePointerCapture(upEvent.pointerId);
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+        }
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      });
+    });
+  }
+
+  applyStoredLayout();
+  bindZoom();
+  bindCollapse();
+  bindDock();
+  bindRightTabs();
+  bindResizeHandles();
+  updateTopologyScaleFrame();
+  window.__epsUpdateTopologyScaleFrame = updateTopologyScaleFrame;
+  if (!window.__epsWorkbenchResizeBound) {
+    window.__epsWorkbenchResizeBound = true;
+    window.addEventListener('resize', function() {
+      if (window.__epsUpdateTopologyScaleFrame) window.__epsUpdateTopologyScaleFrame();
+    });
+  }
+  if (scrollArea) scrollArea.addEventListener('scroll', function() {});
+})();
+"""
