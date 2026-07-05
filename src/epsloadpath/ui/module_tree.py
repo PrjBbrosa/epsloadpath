@@ -42,10 +42,12 @@ def build_module_tree_html(
         '<div class="module-tree-root">',
     ]
     active_group = _group_for_block(selected_block_id)
+    has_selection = selected_block_id is not None
+    selected_group = active_group if has_selection else None
     for key, title, block_ids in _TREE_SECTIONS:
-        status = _group_status(key, active_group, block_ids, block_values)
+        status = _group_status(key, selected_group, block_ids, block_values)
         collapsed_class = "" if key == active_group else " collapsed"
-        active_attr = ' data-tree-active="1"' if key == active_group else ""
+        active_attr = ' data-tree-active="1"' if key == selected_group else ""
         parts.append(
             f'<div class="module-tree-group{collapsed_class}" data-tree-group="{escape(key)}"{active_attr}>'
             f'<button class="module-tree-group-head" data-tree-group-toggle="{escape(key)}" type="button">'
@@ -73,7 +75,7 @@ def _group_for_block(block_id: str | None) -> str:
 
 def _group_status(
     key: str,
-    active_key: str,
+    active_key: str | None,
     block_ids: Sequence[str],
     block_values: Mapping[str, Mapping[str, float]],
 ) -> str:
