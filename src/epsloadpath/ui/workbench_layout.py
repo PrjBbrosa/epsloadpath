@@ -107,6 +107,7 @@ def get_workbench_layout_js() -> str:
   var frame = document.querySelector('.topology-scale-frame');
   var zoomContent = document.querySelector('.topology-zoom-content');
   var canvas = document.querySelector('.topology-canvas');
+  var programmaticCentering = false;
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -159,8 +160,10 @@ def get_workbench_layout_js() -> str:
   function centerTopologyView(force) {
     if (!scrollArea) return;
     if (!force && storage.getItem('eps.wb.topologyUserPanned') === '1') return;
+    programmaticCentering = true;
     scrollArea.scrollLeft = Math.max(0, (scrollArea.scrollWidth - scrollArea.clientWidth) / 2);
     scrollArea.scrollTop = Math.max(0, (scrollArea.scrollHeight - scrollArea.clientHeight) / 2 - 24);
+    window.setTimeout(function() { programmaticCentering = false; }, 0);
   }
 
   function shouldSkipPan(target) {
@@ -184,14 +187,31 @@ def get_workbench_layout_js() -> str:
         scrollArea.scrollLeft = startLeft - (moveEvent.clientX - startX);
         scrollArea.scrollTop = startTop - (moveEvent.clientY - startY);
       }
-      function up(upEvent) {
+      function cleanupPan(cleanupEvent) {
         scrollArea.classList.remove('is-panning');
-        scrollArea.releasePointerCapture(upEvent.pointerId);
+        if (cleanupEvent && scrollArea.hasPointerCapture(cleanupEvent.pointerId)) {
+          try {
+            scrollArea.releasePointerCapture(cleanupEvent.pointerId);
+          } catch (error) {}
+        }
         window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointerup', cleanupPan);
+        window.removeEventListener('pointercancel', cleanupPan);
+        scrollArea.removeEventListener('lostpointercapture', cleanupPan);
       }
       window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
+      window.addEventListener('pointerup', cleanupPan);
+      window.addEventListener('pointercancel', cleanupPan);
+      scrollArea.addEventListener('lostpointercapture', cleanupPan);
+    });
+  }
+
+  function bindTopologyScrollIntent() {
+    if (!scrollArea || scrollArea._topologyScrollIntentBound) return;
+    scrollArea._topologyScrollIntentBound = true;
+    scrollArea.addEventListener('scroll', function() {
+      if (programmaticCentering) return;
+      storage.setItem('eps.wb.topologyUserPanned', '1');
     });
   }
 
@@ -371,6 +391,7 @@ def get_workbench_layout_js() -> str:
   bindRightTabs();
   bindResizeHandles();
   bindTopologyPan();
+  bindTopologyScrollIntent();
   updateTopologyScaleFrame();
   window.__epsUpdateTopologyScaleFrame = updateTopologyScaleFrame;
   if (!window.__epsWorkbenchResizeBound) {
@@ -379,6 +400,5 @@ def get_workbench_layout_js() -> str:
       if (window.__epsUpdateTopologyScaleFrame) window.__epsUpdateTopologyScaleFrame();
     });
   }
-  if (scrollArea) scrollArea.addEventListener('scroll', function() {});
 })();
 """

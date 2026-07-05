@@ -72,6 +72,21 @@ def test_layout_js_supports_topology_drag_pan_and_centering():
     assert "[data-block]" in js
 
 
+def test_layout_js_marks_user_scroll_without_programmatic_centering():
+    js = get_workbench_layout_js()
+    assert "programmaticCentering" in js
+    assert "eps.wb.topologyUserPanned" in js
+    assert "addEventListener('scroll'" in js
+
+
+def test_layout_js_cleans_topology_pan_on_cancel_and_lost_capture():
+    js = get_workbench_layout_js()
+    assert "pointercancel" in js
+    assert "lostpointercapture" in js
+    assert "cleanupPan" in js
+    assert "hasPointerCapture" in js
+
+
 def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
     js = get_module_tree_bind_js(bridge_element_id=77)
 
