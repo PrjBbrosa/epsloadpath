@@ -227,3 +227,29 @@ def test_topology_bearing_fix_flags_change_rendering():
 
     assert html_lr != html_rl
     assert render_topology_html({})
+
+
+def test_topology_cards_use_separate_text_and_metric_bands():
+    html = render_topology_html(
+        {
+            "input_pinion_shaft": {"fu_N": 180.0},
+            "worm_shaft": {"fa_N": 2985.6},
+            "rack": {"f_net_N": 5554.2},
+        }
+    )
+
+    assert "topo-card-title-band" in html
+    assert "topo-card-subtitle-band" in html
+    assert "topo-metric-band" in html
+    assert "topo-vertical-metric-band" in html
+
+
+def test_topology_layout_keeps_key_nodes_with_safe_gaps():
+    from epsloadpath.ui.topology import get_topology_layout_rects
+
+    rects = get_topology_layout_rects()
+
+    assert rects["driver_input"].bottom <= rects["input_pinion_shaft"].top - 24
+    assert rects["worm_shaft"].bottom <= rects["worm_mesh"].top - 18
+    assert rects["rack"].top >= rects["assist_pinion_mesh"].bottom + 32
+    assert rects["input_pinion_shaft"].width >= 78

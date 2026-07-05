@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 # ---------------------------------------------------------------------------
@@ -33,6 +34,28 @@ _TEXT_TERTIARY = "#aaa"
 _BRG_FIX = "#cc0000"
 _BRG_FLT = "#999"
 _ZONE_LABEL = "#b8b4ad"
+
+
+@dataclass(frozen=True, slots=True)
+class TopologyRect:
+    """拓扑节点在固定工程画布中的矩形边界。"""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+    @property
+    def top(self) -> int:
+        return self.y
+
+    @property
+    def bottom(self) -> int:
+        return self.y + self.height
+
+    @property
+    def right(self) -> int:
+        return self.x + self.width
 
 
 def _format_value(v: float) -> str:
@@ -85,33 +108,50 @@ def _render_card(
         f'style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:{h}px;'
         f"background:{_CARD_BG};border:1px solid {_BORDER};border-radius:0;"
         f"box-shadow:0 1px 2px rgba(0,0,0,0.04);cursor:{cursor};"
-        f'display:flex;flex-direction:column;align-items:center;justify-content:center;'
+        f'display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;'
+        f'box-sizing:border-box;'
         f'overflow:hidden;">'
     ]
 
     if vertical:
         parts.append(
+            f'<div class="topo-card-title-band" style="flex:1;display:flex;'
+            f'align-items:center;justify-content:center;min-height:0;padding:10px 0 8px;">'
             f'<div style="font-size:14px;font-weight:700;color:{_TEXT_PRIMARY};'
             f'font-family:PingFang SC,Microsoft YaHei,sans-serif;'
             f'writing-mode:vertical-rl;text-orientation:mixed;line-height:1.05;">{label_cn}</div>'
+            f"</div>"
         )
     else:
         parts.append(
+            f'<div class="topo-card-title-band" style="flex:1;display:flex;'
+            f'flex-direction:column;align-items:center;justify-content:center;'
+            f'min-height:0;padding:8px 10px 4px;">'
             f'<div style="font-size:14px;font-weight:700;color:{_TEXT_PRIMARY};'
             f'font-family:PingFang SC,Microsoft YaHei,sans-serif;text-align:center;">{label_cn}</div>'
+            f'<div class="topo-card-subtitle-band" style="min-height:12px;font-size:10px;'
+            f'font-weight:400;color:{_TEXT_SECONDARY};text-transform:uppercase;'
+            f'letter-spacing:1.2px;text-align:center;">{label_en}</div>'
+            f"</div>"
         )
-        if label_en:
-            parts.append(
-                f'<div style="font-size:10px;font-weight:400;color:{_TEXT_SECONDARY};'
-                f'text-transform:uppercase;letter-spacing:1.2px;">{label_en}</div>'
-            )
 
     if values:
+        metric_class = (
+            "topo-vertical-metric-band topo-metric-band"
+            if vertical
+            else "topo-metric-band"
+        )
+        min_height = 48 if vertical else 42
+        parts.append(
+            f'<div class="{metric_class}" style="min-height:{min_height}px;'
+            f'background:rgba(242,240,237,0.95);display:flex;'
+            f'flex-direction:column;align-items:center;justify-content:center;'
+            f'gap:1px;padding:3px 6px;box-sizing:border-box;text-align:center;">'
+        )
         for key, val in values.items():
             metric_label, unit = _split_metric_unit(key)
             parts.append(
-                f'<div style="margin-top:4px;text-align:center;'
-                f'background:rgba(242,240,237,0.95);padding:2px 6px;min-width:48px;">'
+                f'<div style="text-align:center;min-width:48px;">'
                 f'<div style="font-size:8px;letter-spacing:1px;color:{_TEXT_TERTIARY};'
                 f'font-weight:600;text-transform:uppercase;">{metric_label}</div>'
                 f'<span style="font-family:monospace;font-size:13px;color:{_ACCENT};'
@@ -119,6 +159,7 @@ def _render_card(
                 f'<span style="font-size:9px;color:{_TEXT_TERTIARY};margin-left:2px;">'
                 f"{unit}</span></div>"
             )
+        parts.append("</div>")
 
     parts.append("</div>")
     return "\n".join(parts)
@@ -201,35 +242,60 @@ def _render_mesh(
 # ---------------------------------------------------------------------------
 # 布局坐标系
 # ---------------------------------------------------------------------------
-# 左侧输入路径 (center_x ≈ 128)，整体下移 50px
-_INPUT_SHAFT = (96, 168, 64, 324)  # x, y, w, h
+# 左侧输入路径
+_INPUT_SHAFT = (88, 190, 82, 330)  # x, y, w, h
 _INPUT_BRG_U = (28, 228)           # bearing 48×48
 _INPUT_BRG_L = (28, 428)
-_INPUT_MESH  = (216, 422, 110)     # x, y, w (h=34 fixed)
-_DRIVER_INPUT = (72, 100, 112, 54) # 驾驶员手力输入（方向盘），位于输入小齿轮轴顶部
+_INPUT_MESH  = (230, 438, 128)     # x, y, w (h=34 fixed)
+_DRIVER_INPUT = (66, 92, 126, 64)  # 驾驶员手力输入（方向盘），位于输入小齿轮轴顶部
 
 # 右侧助力路径 — 电机与蜗杆轴同轴（水平排列）
 _MOTOR       = (400, 170, 128, 62)
 _BRG_WORM_L  = (540, 176)          # 电机与蜗杆轴之间
-_WORM_SHAFT  = (602, 166, 246, 72) # 加高至 72px 防止文字堆叠
-_BRG_WORM_R  = (856, 176)          # 蜗杆轴右侧
-_WORM_MESH   = (670, 256, 110)
-_WHEEL_SHAFT = (686, 308, 64, 240)
-_BRG_WHEEL_L = (764, 342)
-_BRG_WHEEL_R = (764, 502)
-_HELICAL_MESH = (550, 478, 110)
+_WORM_SHAFT  = (602, 156, 260, 86)
+_BRG_WORM_R  = (870, 176)          # 蜗杆轴右侧
+_WORM_MESH   = (678, 278, 124)
+_WHEEL_SHAFT = (690, 342, 82, 252)
+_BRG_WHEEL_L = (784, 342)
+_BRG_WHEEL_R = (784, 502)
+_HELICAL_MESH = (538, 514, 132)
 
 # 底部输出结构
-_RACK         = (200, 580, 560, 82)
-_TIE_ROD_L   = (16, 594, 168, 50)
-_TIE_ROD_R   = (776, 594, 168, 50)
-_PRELOAD_L   = (296, 674, 96, 38)
-_PRELOAD_R   = (548, 674, 96, 38)
+_RACK         = (190, 624, 590, 96)
+_TIE_ROD_L   = (16, 647, 168, 50)
+_TIE_ROD_R   = (796, 647, 148, 50)
+_PRELOAD_L   = (296, 734, 96, 38)
+_PRELOAD_R   = (548, 734, 96, 38)
+
+
+def get_topology_layout_rects() -> dict[str, TopologyRect]:
+    """返回关键拓扑节点的固定布局边界，供测试约束安全间距。"""
+    return {
+        "driver_input": TopologyRect(*_DRIVER_INPUT),
+        "input_pinion_shaft": TopologyRect(*_INPUT_SHAFT),
+        "input_rack_mesh": TopologyRect(_INPUT_MESH[0], _INPUT_MESH[1], _INPUT_MESH[2], 34),
+        "worm_shaft": TopologyRect(*_WORM_SHAFT),
+        "worm_mesh": TopologyRect(_WORM_MESH[0], _WORM_MESH[1], _WORM_MESH[2], 34),
+        "wheel_shaft": TopologyRect(*_WHEEL_SHAFT),
+        "assist_pinion_mesh": TopologyRect(
+            _HELICAL_MESH[0], _HELICAL_MESH[1], _HELICAL_MESH[2], 34
+        ),
+        "rack": TopologyRect(*_RACK),
+    }
 
 
 def _render_connections() -> str:
     """生成 SVG 连接线覆盖层，所有坐标严格对齐组件边缘。"""
     lines: list[str] = []
+    rects = get_topology_layout_rects()
+    driver = rects["driver_input"]
+    input_shaft = rects["input_pinion_shaft"]
+    input_mesh = rects["input_rack_mesh"]
+    worm_shaft = rects["worm_shaft"]
+    worm_mesh = rects["worm_mesh"]
+    wheel_shaft = rects["wheel_shaft"]
+    assist_mesh = rects["assist_pinion_mesh"]
+    rack = rects["rack"]
 
     def solid(x1: int, y1: int, x2: int, y2: int) -> str:
         return (
@@ -243,42 +309,47 @@ def _render_connections() -> str:
             f'stroke="{_ACCENT}" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.85"/>'
         )
 
-    # ── 左侧输入路径（下移 50px 后） ──
+    # ── 左侧输入路径 ──
     # 轴承 → 输入轴 (水平短线)
-    lines.append(solid(128, 154, 128, 168))  # driver input bottom → shaft top
-    lines.append(solid(76, 252, 96, 252))   # BRG upper right → shaft left
-    lines.append(solid(76, 452, 96, 452))   # BRG lower right → shaft left
+    input_center_x = input_shaft.x + input_shaft.width // 2
+    lines.append(solid(input_center_x, driver.bottom, input_center_x, input_shaft.top))
+    lines.append(solid(76, 252, input_shaft.x, 252))   # BRG upper right → shaft left
+    lines.append(solid(76, 452, input_shaft.x, 452))   # BRG lower right → shaft left
     # 输入轴 → 输入啮合 (水平虚线)
-    lines.append(dashed(160, 439, 216, 439))  # shaft right → mesh left
+    input_mesh_center_y = input_mesh.y + input_mesh.height // 2
+    lines.append(dashed(input_shaft.right, input_mesh_center_y, input_mesh.x, input_mesh_center_y))
     # 输入啮合 → 齿条 (斜向虚线)
-    lines.append(dashed(271, 456, 340, 580))  # mesh bottom → rack top
+    lines.append(dashed(input_mesh.x + input_mesh.width // 2, input_mesh.bottom, 340, rack.top))
 
     # ── 右侧助力路径（电机与蜗杆轴同轴水平排列） ──
     # 电机 → 蜗杆轴承 L (水平实线)
     lines.append(solid(528, 201, 540, 201))   # motor right → BRG L left
     # 蜗杆轴承 L → 蜗杆轴 (水平实线)
-    lines.append(solid(588, 201, 602, 201))   # BRG L right → shaft left
+    lines.append(solid(588, 201, worm_shaft.x, 201))   # BRG L right → shaft left
     # 蜗杆轴 → 蜗杆轴承 R (水平实线)
-    lines.append(solid(848, 201, 856, 201))   # shaft right → BRG R left
+    lines.append(solid(worm_shaft.right, 201, _BRG_WORM_R[0], 201))   # shaft right → BRG R left
     # 蜗杆轴 → 蜗杆蜗轮副 (垂直虚线)
-    lines.append(dashed(725, 238, 725, 256))  # shaft bottom → mesh top
+    worm_center_x = worm_mesh.x + worm_mesh.width // 2
+    lines.append(dashed(worm_center_x, worm_shaft.bottom, worm_center_x, worm_mesh.top))
     # 蜗杆蜗轮副 → 助力小齿轮轴 (垂直虚线)
-    lines.append(dashed(725, 290, 718, 308))  # mesh bottom → wheel shaft top
+    lines.append(dashed(worm_center_x, worm_mesh.bottom, wheel_shaft.x + wheel_shaft.width // 2, wheel_shaft.top))
     # 助力小齿轮轴 → 轴承 (水平短实线)
-    lines.append(solid(750, 366, 764, 366))   # shaft right → BRG L left
-    lines.append(solid(750, 526, 764, 526))   # shaft right → BRG R left
+    lines.append(solid(wheel_shaft.right, 366, _BRG_WHEEL_L[0], 366))
+    lines.append(solid(wheel_shaft.right, 526, _BRG_WHEEL_R[0], 526))
     # 助力小齿轮轴 → 助力啮合 (水平虚线)
-    lines.append(dashed(686, 495, 660, 495))  # shaft left → mesh right
+    assist_mesh_center_y = assist_mesh.y + assist_mesh.height // 2
+    lines.append(dashed(wheel_shaft.x, assist_mesh_center_y, assist_mesh.right, assist_mesh_center_y))
     # 助力啮合 → 齿条 (垂直虚线)
-    lines.append(dashed(605, 512, 605, 580))  # mesh bottom → rack top
+    lines.append(dashed(assist_mesh.x + assist_mesh.width // 2, assist_mesh.bottom, assist_mesh.x + assist_mesh.width // 2, rack.top))
 
     # ── 底部输出结构 ──
     # 拉杆 → 齿条 (水平实线)
-    lines.append(solid(184, 619, 200, 619))   # tie rod L → rack left
-    lines.append(solid(760, 619, 776, 619))   # rack right → tie rod R
+    rack_center_y = rack.y + rack.height // 2
+    lines.append(solid(_TIE_ROD_L[0] + _TIE_ROD_L[2], rack_center_y, rack.x, rack_center_y))
+    lines.append(solid(rack.right, rack_center_y, _TIE_ROD_R[0], rack_center_y))
     # 齿条 → 预紧衬套 (短垂直实线)
-    lines.append(solid(344, 662, 344, 674))   # rack bottom → preload L
-    lines.append(solid(596, 662, 596, 674))   # rack bottom → preload R
+    lines.append(solid(344, rack.bottom, 344, _PRELOAD_L[1]))
+    lines.append(solid(596, rack.bottom, 596, _PRELOAD_R[1]))
 
     return (
         f'<svg style="position:absolute;left:0;top:0;width:{_WIDTH}px;height:{_HEIGHT}px;'
