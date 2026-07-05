@@ -13,7 +13,6 @@ from epsloadpath.assemblies.dual_pinion_graph import (
 )
 from epsloadpath.assemblies.sweep import WatchItem
 from epsloadpath.core.block import BlockResult
-from epsloadpath.core.tracing import TraceStep
 from epsloadpath.schemas.dual_pinion import DualPinionExtras, DualPinionInput, DualPinionResult
 from epsloadpath.schemas.inputs import Stage1Input
 from epsloadpath.schemas.outputs import Stage1Result
@@ -133,129 +132,6 @@ class TopologySelectionState:
 
     selected_block_id: str | None = None
     linked_group: str | None = None
-
-
-def build_stage1_block_results(
-    input_data: Stage1Input,
-    result: Stage1Result,
-    *,
-    motor_speed_rpm: float = 0.0,
-) -> dict[str, BlockResult]:
-    """基于当前输入和结果构建 UI 需要的 block 结果快照。"""
-    motor_result = BlockResult(
-        outputs={
-            "output_torque_Nm": input_data.worm_mesh.torque_input_Nm,
-            "output_speed_rpm": motor_speed_rpm,
-        },
-        assumptions=["直驱模型，无损耗"],
-        trace=[
-            TraceStep(name="motor_torque", expression="T_motor", value=input_data.worm_mesh.torque_input_Nm),
-            TraceStep(name="motor_speed", expression="n_motor", value=motor_speed_rpm),
-        ],
-    )
-
-    return {
-        "motor": motor_result,
-        "worm_mesh": BlockResult(
-            outputs={
-                "output_torque_Nm": result.worm_mesh.output_torque_Nm,
-                "worm_shaft_load": result.worm_mesh.worm_load,
-                "wheel_shaft_load": result.worm_mesh.wheel_load,
-            },
-            assumptions=result.worm_mesh.assumptions,
-            trace=result.worm_mesh.trace,
-        ),
-        "helical_rack": BlockResult(
-            outputs={
-                "rack_force_N": result.helical_mesh.rack_force_N,
-                "shaft_load": result.helical_mesh.shaft_load,
-            },
-            assumptions=result.helical_mesh.assumptions,
-            trace=result.helical_mesh.trace,
-        ),
-        "worm_shaft": BlockResult(
-            outputs={
-                "left_reaction": result.worm_support.left_reaction,
-                "right_reaction": result.worm_support.right_reaction,
-                "checks": result.worm_support.checks,
-            },
-            assumptions=result.worm_support.assumptions,
-            trace=result.worm_support.trace,
-        ),
-        "wheel_shaft": BlockResult(
-            outputs={
-                "left_reaction": result.wheel_support.left_reaction,
-                "right_reaction": result.wheel_support.right_reaction,
-                "checks": result.wheel_support.checks,
-            },
-            assumptions=result.wheel_support.assumptions,
-            trace=result.wheel_support.trace,
-        ),
-        "rack": BlockResult(
-            outputs={"rack_force_N": result.helical_mesh.rack_force_N},
-            assumptions=result.helical_mesh.assumptions,
-            trace=result.helical_mesh.trace,
-        ),
-        "brg_worm_L": BlockResult(
-            outputs={
-                "force_x_N": result.worm_support.left_reaction.force_x_N,
-                "force_y_N": result.worm_support.left_reaction.force_y_N,
-                "force_z_N": result.worm_support.left_reaction.force_z_N,
-            },
-            assumptions=result.worm_support.assumptions,
-            trace=result.worm_support.trace,
-        ),
-        "brg_worm_R": BlockResult(
-            outputs={
-                "force_x_N": result.worm_support.right_reaction.force_x_N,
-                "force_y_N": result.worm_support.right_reaction.force_y_N,
-                "force_z_N": result.worm_support.right_reaction.force_z_N,
-            },
-            assumptions=result.worm_support.assumptions,
-            trace=result.worm_support.trace,
-        ),
-        "brg_wheel_L": BlockResult(
-            outputs={
-                "force_x_N": result.wheel_support.left_reaction.force_x_N,
-                "force_y_N": result.wheel_support.left_reaction.force_y_N,
-                "force_z_N": result.wheel_support.left_reaction.force_z_N,
-            },
-            assumptions=result.wheel_support.assumptions,
-            trace=result.wheel_support.trace,
-        ),
-        "brg_wheel_R": BlockResult(
-            outputs={
-                "force_x_N": result.wheel_support.right_reaction.force_x_N,
-                "force_y_N": result.wheel_support.right_reaction.force_y_N,
-                "force_z_N": result.wheel_support.right_reaction.force_z_N,
-            },
-            assumptions=result.wheel_support.assumptions,
-            trace=result.wheel_support.trace,
-        ),
-    }
-
-
-def build_stage1_static_inputs(
-    input_data: Stage1Input,
-    *,
-    motor_speed_rpm: float = 0.0,
-) -> dict[str, dict[str, object]]:
-    """构建当前工况下的静态输入快照。"""
-    worm_params = input_data.worm_mesh.model_dump(mode="json")
-    worm_params.pop("torque_input_Nm", None)
-    helical_params = input_data.helical_mesh.model_dump(mode="json")
-    helical_params.pop("torque_input_Nm", None)
-
-    return {
-        "motor": {
-            "torque_Nm": input_data.worm_mesh.torque_input_Nm,
-            "speed_rpm": motor_speed_rpm,
-        },
-        "worm_mesh": {"params": worm_params},
-        "helical_rack": {"params": helical_params},
-        "worm_shaft": {"support_config": input_data.worm_support},
-        "wheel_shaft": {"support_config": input_data.wheel_support},
-    }
 
 
 def build_dual_pinion_result(input_data: DualPinionInput) -> DualPinionResult:

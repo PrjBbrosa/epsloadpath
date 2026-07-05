@@ -11,7 +11,6 @@ from typing import Any, Callable, Sequence
 
 from pydantic import ValidationError
 
-from epsloadpath.assemblies.stage1 import calculate_stage1_assembly
 from epsloadpath.assemblies.sweep import WatchItem
 from epsloadpath.core.block import BlockResult
 from epsloadpath.schemas.dual_pinion import DualPinionExtras, DualPinionInput, DualPinionResult
@@ -19,7 +18,6 @@ from epsloadpath.schemas.inputs import (
     Stage1Input,
     SupportArrangement,
 )
-from epsloadpath.schemas.outputs import Stage1Result
 from epsloadpath.ui.block_form_map import blocks_for_form_group, form_group_for_block
 from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
 from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
@@ -36,10 +34,6 @@ from epsloadpath.ui.topology_interaction import (
     build_dual_topology_block_values,
     build_summary_model,
     reduce_selection,
-)
-from epsloadpath.ui.viewmodels import (
-    Stage1WorkbenchView,
-    build_stage1_workbench_view,
 )
 from epsloadpath.ui.watch_panel import WatchPanelState, format_watch_value
 
@@ -335,9 +329,7 @@ class WorkbenchState:
     extras: DualPinionExtras
     dual_input_data: DualPinionInput
     form_data: dict[str, Any]
-    result: Stage1Result | None
     dual_result: DualPinionResult | None
-    view: Stage1WorkbenchView | None
     error_message: str | None
     status_text: str
     selection: TopologySelectionState = field(default_factory=TopologySelectionState)
@@ -478,7 +470,7 @@ def pin_watch_item(state: WorkbenchState, item: WatchItem) -> WorkbenchState:
     """把观测点加入 watch panel，并基于当前结果刷新。"""
     next_watch_state = _clone_watch_state(state.watch_state)
     next_watch_state.add_item(item)
-    if state.result is not None:
+    if state.dual_result is not None:
         next_watch_state.refresh(_build_block_results_for_state(state))
     return replace(state, watch_state=next_watch_state)
 
@@ -487,7 +479,7 @@ def unpin_watch_item(state: WorkbenchState, label: str) -> WorkbenchState:
     """移除观测点并刷新 watch panel。"""
     next_watch_state = _clone_watch_state(state.watch_state)
     next_watch_state.remove_item(label)
-    if state.result is not None:
+    if state.dual_result is not None:
         next_watch_state.refresh(_build_block_results_for_state(state))
     return replace(state, watch_state=next_watch_state)
 
@@ -500,7 +492,6 @@ def _build_computed_state(
     previous_state: WorkbenchState | None = None,
     clear_selection: bool = False,
 ) -> WorkbenchState:
-    result = calculate_stage1_assembly(input_data)
     dual_input_data = build_dual_pinion_input(input_data, extras)
     dual_result = build_dual_pinion_result(dual_input_data)
     watch_state = _clone_watch_state(previous_state.watch_state) if previous_state is not None else WatchPanelState()
@@ -517,9 +508,7 @@ def _build_computed_state(
             **_serialize_input(input_data),
             "dual_extras": extras.model_dump(mode="json"),
         },
-        result=result,
         dual_result=dual_result,
-        view=build_stage1_workbench_view(result, input_data),
         error_message=None,
         status_text=status_text,
         selection=selection,
@@ -539,9 +528,7 @@ def _preserve_last_success_state(
         extras=previous_state.extras,
         dual_input_data=previous_state.dual_input_data,
         form_data=form_data,
-        result=previous_state.result,
         dual_result=previous_state.dual_result,
-        view=previous_state.view,
         error_message=error_message,
         status_text=status_text,
         selection=previous_state.selection,
@@ -607,69 +594,74 @@ def main(*, native: bool = False) -> None:
 
     nicegui_run.setup = safe_setup
     ui.add_css(APP_CSS, shared=True)
-    state_holder = {"state": build_initial_state()}
-
-    def on_reset() -> None:
-        state_holder["state"] = reset_to_default_state(state_holder["state"])
-        render.refresh()
-
-    def on_recalculate() -> None:
-        state_holder["state"] = recalculate_from_form_data(
-            state_holder["state"].form_data,
-            state_holder["state"],
-        )
-        render.refresh()
 
     @ui.page("/")
     def page() -> None:
+        # 每个浏览器连接独立持有一份状态，避免多标签/刷新互相污染
+        state_holder = {"state": build_initial_state()}
+
+        def on_reset() -> None:
+            state_holder["state"] = reset_to_default_state(state_holder["state"])
+            render.refresh()
+
+        def on_recalculate() -> None:
+            state_holder["state"] = recalculate_from_form_data(
+                state_holder["state"].form_data,
+                state_holder["state"],
+            )
+            render.refresh()
+
+        @ui.refreshable
+        def render() -> None:
+            state = state_holder["state"]
+            detail_model = get_active_detail_model(state)
+            summary = get_active_summary(state)
+            linked_block_ids = _linked_block_ids_for_state(state)
+
+            def on_pin(item: WatchItem) -> None:
+                state_holder["state"] = pin_watch_item(state_holder["state"], item)
+                render.refresh()
+
+            def on_unpin(label: str) -> None:
+                state_holder["state"] = unpin_watch_item(state_holder["state"], label)
+                render.refresh()
+
+            def on_select_group(group_key: str) -> None:
+                state_holder["state"] = replace(
+                    state_holder["state"],
+                    selection=replace(state_holder["state"].selection, linked_group=group_key),
+                )
+                render.refresh()
+
+            def on_select_block(block_id: str) -> None:
+                state_holder["state"] = handle_topology_event(
+                    state_holder["state"],
+                    block_id=block_id,
+                    click_type="click",
+                )
+                render.refresh()
+
+            def _handle_bridge_event(e: Any) -> None:
+                block_id, click_type = parse_topology_event_args(e.args)
+                state_holder["state"] = handle_topology_event(
+                    state_holder["state"],
+                    block_id=block_id,
+                    click_type=click_type,
+                )
+                render.refresh()
+
+            with ui.element("div").classes("stage1-shell"):
+                _render_hero(ui, state, on_reset, on_recalculate)
+                # 错误横幅置顶：紧跟顶栏，无需滚动即可看到校验/计算失败原因
+                if state.error_message:
+                    ui.html(f'<div class="error-banner">{state.error_message}</div>')
+                if state.dual_result is not None:
+                    with ui.element("div").classes("workbench-grid"):
+                        _render_input_column(ui, state, on_recalculate, on_reset, on_select_group)
+                        _render_topology_column(ui, state, linked_block_ids, _handle_bridge_event)
+                        _render_detail_column(ui, state, detail_model, summary, on_pin, on_unpin, on_select_block)
+
         render()
-
-    @ui.refreshable
-    def render() -> None:
-        state = state_holder["state"]
-        detail_model = get_active_detail_model(state)
-        summary = get_active_summary(state)
-        linked_block_ids = _linked_block_ids_for_state(state)
-
-        def on_pin(item: WatchItem) -> None:
-            state_holder["state"] = pin_watch_item(state_holder["state"], item)
-            render.refresh()
-
-        def on_unpin(label: str) -> None:
-            state_holder["state"] = unpin_watch_item(state_holder["state"], label)
-            render.refresh()
-
-        def on_select_group(group_key: str) -> None:
-            state_holder["state"] = replace(
-                state_holder["state"],
-                selection=replace(state_holder["state"].selection, linked_group=group_key),
-            )
-            render.refresh()
-
-        def on_select_block(block_id: str) -> None:
-            state_holder["state"] = handle_topology_event(
-                state_holder["state"],
-                block_id=block_id,
-                click_type="click",
-            )
-            render.refresh()
-
-        def _handle_bridge_event(e: Any) -> None:
-            block_id, click_type = parse_topology_event_args(e.args)
-            state_holder["state"] = handle_topology_event(
-                state_holder["state"],
-                block_id=block_id,
-                click_type=click_type,
-            )
-            render.refresh()
-
-        with ui.element("div").classes("stage1-shell"):
-            _render_hero(ui, state, on_reset, on_recalculate)
-            if state.view is not None:
-                with ui.element("div").classes("workbench-grid"):
-                    _render_input_column(ui, state, on_recalculate, on_reset, on_select_group)
-                    _render_topology_column(ui, state, linked_block_ids, _handle_bridge_event)
-                    _render_detail_column(ui, state, detail_model, summary, on_pin, on_unpin, on_select_block)
 
     ui.run(**_run_kwargs(native))
 
@@ -689,8 +681,6 @@ def _render_input_column(
         with ui.row().classes("w-full gap-2"):
             ui.button("恢复示例", on_click=on_reset).props("outline color=grey-8")
             ui.button("重新计算", on_click=on_recalculate).props("color=red-8")
-        if state.error_message:
-            ui.html(f'<div class="error-banner">{state.error_message}</div>')
 
 
 def _render_topology_column(
@@ -742,17 +732,17 @@ def _render_detail_column(
                     )
         else:
             ui.html(f'<div class="section-title">{detail_model.title}</div>')
-            for field in detail_model.key_metrics:
+            for metric in detail_model.key_metrics:
                 with ui.element("div").classes("popup-row"):
-                    ui.html(f'<div class="popup-label">{field.label}</div>')
+                    ui.html(f'<div class="popup-label">{metric.label}</div>')
                     ui.html(
-                        f'<div class="popup-value">{field.raw_value:,.2f} '
-                        f'<span style="color:#888;font-size:10px;">{field.unit}</span></div>'
+                        f'<div class="popup-value">{metric.raw_value:,.2f} '
+                        f'<span style="color:#888;font-size:10px;">{metric.unit}</span></div>'
                     )
-                    if field.watch_item is not None:
+                    if metric.watch_item is not None:
                         ui.button(
                             "Pin",
-                            on_click=lambda _event, item=field.watch_item: on_pin(item),
+                            on_click=lambda _event, item=metric.watch_item: on_pin(item),
                         ).props("outline dense size=sm color=red-8")
             if detail_model.source_note:
                 ui.html(f'<div class="detail-section">{detail_model.source_note}</div>')

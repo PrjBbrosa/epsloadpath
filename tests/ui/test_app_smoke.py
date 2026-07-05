@@ -5,8 +5,7 @@ def test_build_initial_state_returns_example_result():
     state = build_initial_state()
 
     assert state.error_message is None
-    assert state.result is not None
-    assert state.view.summary_cards
+    assert state.dual_result is not None
 
 
 def test_recalculate_from_form_data_keeps_last_successful_result_on_validation_error():
@@ -17,5 +16,4 @@ def test_recalculate_from_form_data_keeps_last_successful_result_on_validation_e
     next_state = recalculate_from_form_data(form_data, state)
 
     assert next_state.error_message is not None
-    assert next_state.result == state.result
-    assert next_state.view == state.view
+    assert next_state.dual_result == state.dual_result

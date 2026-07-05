@@ -206,6 +206,7 @@ _INPUT_SHAFT = (96, 168, 64, 324)  # x, y, w, h
 _INPUT_BRG_U = (28, 228)           # bearing 48×48
 _INPUT_BRG_L = (28, 428)
 _INPUT_MESH  = (216, 422, 110)     # x, y, w (h=34 fixed)
+_DRIVER_INPUT = (72, 100, 112, 54) # 驾驶员手力输入（方向盘），位于输入小齿轮轴顶部
 
 # 右侧助力路径 — 电机与蜗杆轴同轴（水平排列）
 _MOTOR       = (400, 170, 128, 62)
@@ -244,6 +245,7 @@ def _render_connections() -> str:
 
     # ── 左侧输入路径（下移 50px 后） ──
     # 轴承 → 输入轴 (水平短线)
+    lines.append(solid(128, 154, 128, 168))  # driver input bottom → shaft top
     lines.append(solid(76, 252, 96, 252))   # BRG upper right → shaft left
     lines.append(solid(76, 452, 96, 452))   # BRG lower right → shaft left
     # 输入轴 → 输入啮合 (水平虚线)
@@ -393,7 +395,15 @@ def render_topology_html(
         _render_connections(),
     ]
 
-    # ── 左侧输入路径：输入小齿轮轴与啮合为真实可交互 block ──
+    # ── 左侧输入路径：驾驶员输入 → 输入小齿轮轴 → 啮合，均为真实可交互 block ──
+    parts.append(
+        _render_card(
+            "driver_input", "驾驶员输入", "DRIVER", *_DRIVER_INPUT,
+            block_id="driver_input",
+            selected=is_selected("driver_input"),
+            linked=is_linked("driver_input"),
+        )
+    )
     parts.append(
         _render_bearing(
             "input_brg_upper", "BRG·U", *_INPUT_BRG_U,
