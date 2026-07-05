@@ -297,15 +297,53 @@ body {
 .module-tree-title {
   margin: 8px 0 0;
 }
-.module-tree-section {
+.module-tree-root {
+  display: grid;
+  gap: 8px;
+}
+.module-tree-group {
+  border: 1px solid #d0ccc6;
+  background: #fff;
+}
+.module-tree-group-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-bottom: 1px solid #d0ccc6;
+  background: #f2f0ed;
+  color: #000;
+  text-align: left;
+  border-radius: 0;
+  cursor: pointer;
+}
+.module-tree-group-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+}
+.module-tree-group-status {
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #cc0000;
+}
+.module-tree-group.collapsed .module-tree-group-status {
+  color: #888;
+}
+.module-tree-group-body {
   display: grid;
   gap: 4px;
+  padding: 6px;
 }
-.module-tree-section-title {
-  color: #888;
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+.module-tree-group.collapsed .module-tree-group-body {
+  display: none;
 }
 .module-tree-item {
   display: grid;

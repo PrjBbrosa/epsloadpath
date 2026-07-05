@@ -97,3 +97,10 @@ def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
     assert "dispatchEvent(new CustomEvent('tree_select_event'" in js
     assert "$emit(" not in js
     assert "getElement(" not in js
+
+
+def test_layout_js_persists_module_tree_group_open_state():
+    js = get_workbench_layout_js()
+    assert "data-tree-group-toggle" in js
+    assert "eps.wb.treeGroups" in js
+    assert "module-tree-group collapsed" in js

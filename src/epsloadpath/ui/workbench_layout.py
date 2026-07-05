@@ -281,6 +281,41 @@ def get_workbench_layout_js() -> str:
     });
   }
 
+  function readTreeGroups() {
+    try { return JSON.parse(storage.getItem('eps.wb.treeGroups') || '{}'); }
+    catch (_) { return {}; }
+  }
+
+  function writeTreeGroups(groups) {
+    storage.setItem('eps.wb.treeGroups', JSON.stringify(groups));
+  }
+
+  function bindModuleTreeGroups() {
+    var collapsedClassName = 'module-tree-group collapsed';
+    var groups = readTreeGroups();
+    document.querySelectorAll('[data-tree-group]').forEach(function(group) {
+      var key = group.getAttribute('data-tree-group');
+      if (Object.prototype.hasOwnProperty.call(groups, key)) {
+        group.classList.toggle('collapsed', groups[key] === false);
+      }
+      group.dataset.treeGroupClass = collapsedClassName;
+    });
+    document.querySelectorAll('[data-tree-group-toggle]').forEach(function(button) {
+      if (button._treeGroupBound) return;
+      button._treeGroupBound = true;
+      button.addEventListener('click', function(event) {
+        event.stopPropagation();
+        var key = button.getAttribute('data-tree-group-toggle');
+        var group = document.querySelector('[data-tree-group="' + key + '"]');
+        if (!group) return;
+        group.classList.toggle('collapsed');
+        var next = readTreeGroups();
+        next[key] = !group.classList.contains('collapsed');
+        writeTreeGroups(next);
+      });
+    });
+  }
+
   function bindZoom() {
     var zoomIn = document.getElementById('topo-zoom-in');
     var zoomOut = document.getElementById('topo-zoom-out');
@@ -388,6 +423,7 @@ def get_workbench_layout_js() -> str:
   bindCollapse();
   bindDock();
   bindDockResize();
+  bindModuleTreeGroups();
   bindRightTabs();
   bindResizeHandles();
   bindTopologyPan();

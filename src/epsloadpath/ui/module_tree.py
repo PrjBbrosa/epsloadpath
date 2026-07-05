@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from html import escape
-from typing import Mapping
+from typing import Mapping, Sequence
 
 from epsloadpath.ui.topology_interaction import BLOCK_TITLES
 
 
-_TREE_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("输入路径", ("driver_input", "input_pinion_mesh", "input_pinion_shaft", "input_brg_upper", "input_brg_lower")),
-    ("助力路径", ("motor", "worm_mesh", "worm_shaft", "brg_worm_L", "brg_worm_R", "wheel_shaft", "brg_wheel_L", "brg_wheel_R")),
-    ("输出路径", ("assist_pinion_mesh", "rack")),
+_TREE_SECTIONS = (
+    ("input", "输入路径", ("driver_input", "input_pinion_mesh", "input_pinion_shaft", "input_brg_upper", "input_brg_lower")),
+    ("assist", "助力路径", ("motor", "worm_mesh", "worm_shaft", "brg_worm_L", "brg_worm_R", "wheel_shaft", "brg_wheel_L", "brg_wheel_R")),
+    ("output", "输出路径", ("assist_pinion_mesh", "rack")),
 )
 
 _REACTION_LABELS = {
@@ -39,14 +39,58 @@ def build_module_tree_html(
         "</div>",
         '<div class="module-tree-template">双小齿轮 EPS 传动链</div>',
         '<div class="section-title module-tree-title">模块树</div>',
+        '<div class="module-tree-root">',
     ]
-    for title, block_ids in _TREE_SECTIONS:
-        parts.append(f'<div class="module-tree-section"><div class="module-tree-section-title">{escape(title)}</div>')
+    active_group = _group_for_block(selected_block_id)
+    for key, title, block_ids in _TREE_SECTIONS:
+        status = _group_status(key, active_group, block_ids, block_values)
+        collapsed_class = "" if key == active_group else " collapsed"
+        parts.append(
+            f'<div class="module-tree-group{collapsed_class}" data-tree-group="{escape(key)}">'
+            f'<button class="module-tree-group-head" data-tree-group-toggle="{escape(key)}" type="button">'
+            f'<span class="module-tree-group-title">{escape(title)}</span>'
+            f'<span class="module-tree-group-status">{escape(status)}</span>'
+            f"{_render_group_metric(block_ids, block_values)}"
+            "</button>"
+            f'<div class="module-tree-group-body" data-tree-group-body="{escape(key)}">'
+        )
         for block_id in block_ids:
             parts.append(_render_tree_item(block_id, selected_block_id, block_values.get(block_id, {})))
-        parts.append("</div>")
+        parts.append("</div></div>")
+    parts.append("</div>")
     parts.append("</div>")
     return "\n".join(parts)
+
+
+def _group_for_block(block_id: str | None) -> str:
+    """返回块所属的树分组，未知块默认归入输入路径。"""
+    for key, _title, block_ids in _TREE_SECTIONS:
+        if block_id in block_ids:
+            return key
+    return "input"
+
+
+def _group_status(
+    key: str,
+    active_key: str,
+    block_ids: Sequence[str],
+    block_values: Mapping[str, Mapping[str, float]],
+) -> str:
+    """返回分组状态标签。"""
+    if key == active_key:
+        return "ACTIVE"
+    if any(block_values.get(block_id) for block_id in block_ids):
+        return "SOLVED"
+    return "IDLE"
+
+
+def _render_group_metric(block_ids: Sequence[str], block_values: Mapping[str, Mapping[str, float]]) -> str:
+    """展示分组内第一个可用关键指标。"""
+    for block_id in block_ids:
+        metrics = block_values.get(block_id, {})
+        if metrics:
+            return _render_headline_metric(metrics)
+    return _render_headline_metric({})
 
 
 def _render_tree_item(block_id: str, selected_block_id: str | None, metrics: Mapping[str, float]) -> str:

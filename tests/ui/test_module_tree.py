@@ -32,3 +32,19 @@ def test_module_tree_includes_reaction_nodes_and_navigation_sections():
     assert 'data-tree-block="brg_worm_L"' in html
     assert "BRG WORM L" in html
     assert 'class="col-left-rail"' in html
+
+
+def test_module_tree_wraps_blocks_in_collapsible_groups():
+    html = build_module_tree_html(
+        selected_block_id="worm_shaft",
+        block_values={"worm_shaft": {"fa_N": 2985.6}, "rack": {"f_net_N": 5554.2}},
+    )
+
+    assert 'class="module-tree-root"' in html
+    assert 'data-tree-group="input"' in html
+    assert 'data-tree-group="assist"' in html
+    assert 'data-tree-group="output"' in html
+    assert 'data-tree-group-toggle="assist"' in html
+    assert 'data-tree-group-body="assist"' in html
+    assert "ACTIVE" in html
+    assert "SOLVED" in html
