@@ -72,6 +72,20 @@ def test_layout_js_uses_top_edge_dock_resize_direction():
     assert "startH + moveEvent.clientY - startY" not in js
 
 
+def test_layout_js_cleans_dock_resize_on_cancel_and_lost_capture():
+    js = get_workbench_layout_js()
+    dock_js = js.split("function bindDockResize()", 1)[1].split("function readTreeGroups()", 1)[0]
+
+    assert "dock-resize-handle" in dock_js
+    assert "cleanupDockResize" in dock_js
+    assert "pointercancel" in dock_js
+    assert "lostpointercapture" in dock_js
+    assert "hasPointerCapture" in dock_js
+    assert "releasePointerCapture" in dock_js
+    assert "classList.remove('active')" in dock_js
+    assert "removeEventListener('pointermove', move)" in dock_js
+
+
 def test_layout_js_supports_topology_drag_pan_and_centering():
     js = get_workbench_layout_js()
     assert "centerTopologyView" in js

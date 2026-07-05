@@ -270,14 +270,22 @@ def get_workbench_layout_js() -> str:
       function move(moveEvent) {
         setDockHeight(startH + startY - moveEvent.clientY);
       }
-      function up(upEvent) {
+      function cleanupDockResize(cleanupEvent) {
         handle.classList.remove('active');
-        handle.releasePointerCapture(upEvent.pointerId);
+        if (cleanupEvent && handle.hasPointerCapture(cleanupEvent.pointerId)) {
+          try {
+            handle.releasePointerCapture(cleanupEvent.pointerId);
+          } catch (error) {}
+        }
         window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointerup', cleanupDockResize);
+        window.removeEventListener('pointercancel', cleanupDockResize);
+        handle.removeEventListener('lostpointercapture', cleanupDockResize);
       }
       window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
+      window.addEventListener('pointerup', cleanupDockResize);
+      window.addEventListener('pointercancel', cleanupDockResize);
+      handle.addEventListener('lostpointercapture', cleanupDockResize);
     });
   }
 
