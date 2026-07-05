@@ -62,6 +62,16 @@ def test_layout_js_uses_top_edge_dock_resize_direction():
     assert "startH + moveEvent.clientY - startY" not in js
 
 
+def test_layout_js_supports_topology_drag_pan_and_centering():
+    js = get_workbench_layout_js()
+    assert "centerTopologyView" in js
+    assert "bindTopologyPan" in js
+    assert "scrollLeft" in js
+    assert "scrollTop" in js
+    assert "topo-center" in js
+    assert "[data-block]" in js
+
+
 def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
     js = get_module_tree_bind_js(bridge_element_id=77)
 

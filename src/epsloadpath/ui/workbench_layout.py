@@ -12,6 +12,7 @@ def build_zoom_toolbar_html() -> str:
         '<button id="topo-zoom-out" class="topology-tool-btn" type="button" title="缩小">-</button>'
         '<button id="topo-zoom-reset" class="topology-tool-btn" type="button" title="重置">100%</button>'
         '<button id="topo-zoom-in" class="topology-tool-btn" type="button" title="放大">+</button>'
+        '<button id="topo-center" class="topology-tool-btn" type="button" title="居中">居中</button>'
         '<span id="topo-zoom-level" class="topology-zoom-level">100%</span>'
         "</div>"
     )
@@ -152,6 +153,46 @@ def get_workbench_layout_js() -> str:
     frame.style.height = Math.ceil(content.offsetHeight * scale) + 'px';
     var label = document.getElementById('topo-zoom-level');
     if (label) label.textContent = Math.round(userScale * 100) + '%';
+    centerTopologyView(false);
+  }
+
+  function centerTopologyView(force) {
+    if (!scrollArea) return;
+    if (!force && storage.getItem('eps.wb.topologyUserPanned') === '1') return;
+    scrollArea.scrollLeft = Math.max(0, (scrollArea.scrollWidth - scrollArea.clientWidth) / 2);
+    scrollArea.scrollTop = Math.max(0, (scrollArea.scrollHeight - scrollArea.clientHeight) / 2 - 24);
+  }
+
+  function shouldSkipPan(target) {
+    return Boolean(target && target.closest('[data-block], button, input, select, textarea, a'));
+  }
+
+  function bindTopologyPan() {
+    if (!scrollArea || scrollArea._topologyPanBound) return;
+    scrollArea._topologyPanBound = true;
+    scrollArea.addEventListener('pointerdown', function(event) {
+      if (shouldSkipPan(event.target)) return;
+      event.preventDefault();
+      storage.setItem('eps.wb.topologyUserPanned', '1');
+      scrollArea.classList.add('is-panning');
+      scrollArea.setPointerCapture(event.pointerId);
+      var startX = event.clientX;
+      var startY = event.clientY;
+      var startLeft = scrollArea.scrollLeft;
+      var startTop = scrollArea.scrollTop;
+      function move(moveEvent) {
+        scrollArea.scrollLeft = startLeft - (moveEvent.clientX - startX);
+        scrollArea.scrollTop = startTop - (moveEvent.clientY - startY);
+      }
+      function up(upEvent) {
+        scrollArea.classList.remove('is-panning');
+        scrollArea.releasePointerCapture(upEvent.pointerId);
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      }
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
   }
 
   function activateTab(tabSelector, panelSelector, key) {
@@ -224,9 +265,18 @@ def get_workbench_layout_js() -> str:
     var zoomIn = document.getElementById('topo-zoom-in');
     var zoomOut = document.getElementById('topo-zoom-out');
     var zoomReset = document.getElementById('topo-zoom-reset');
+    var center = document.getElementById('topo-center');
     if (zoomIn) zoomIn.addEventListener('click', function() { setUserScale(currentUserScale() + 0.15); });
     if (zoomOut) zoomOut.addEventListener('click', function() { setUserScale(currentUserScale() - 0.15); });
-    if (zoomReset) zoomReset.addEventListener('click', function() { setUserScale(1); });
+    if (zoomReset) zoomReset.addEventListener('click', function() {
+      setUserScale(1);
+      storage.removeItem('eps.wb.topologyUserPanned');
+      centerTopologyView(true);
+    });
+    if (center) center.addEventListener('click', function() {
+      storage.removeItem('eps.wb.topologyUserPanned');
+      centerTopologyView(true);
+    });
   }
 
   function bindCollapse() {
@@ -320,6 +370,7 @@ def get_workbench_layout_js() -> str:
   bindDockResize();
   bindRightTabs();
   bindResizeHandles();
+  bindTopologyPan();
   updateTopologyScaleFrame();
   window.__epsUpdateTopologyScaleFrame = updateTopologyScaleFrame;
   if (!window.__epsWorkbenchResizeBound) {

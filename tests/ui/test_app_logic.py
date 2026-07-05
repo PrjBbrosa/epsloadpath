@@ -179,6 +179,15 @@ def test_dock_uses_resizable_height_variable_and_large_canvas_frame():
     assert "min-height: 360px" in APP_CSS
 
 
+def test_topology_toolbar_exposes_center_control():
+    from epsloadpath.ui.workbench_layout import build_zoom_toolbar_html
+
+    html = build_zoom_toolbar_html()
+
+    assert 'id="topo-center"' in html
+    assert "居中" in html
+
+
 def test_input_column_and_workbench_accept_block_selection_bridge():
     source = inspect.getsource(app_module._render_input_column)
     render_source = inspect.getsource(app_module.render_workbench)

@@ -412,6 +412,15 @@ body {
   min-height: 0;
   border: 1px solid #d0ccc6;
   background: #f2f0ed;
+  cursor: grab;
+}
+.topology-scroll-area.is-panning {
+  cursor: grabbing;
+  user-select: none;
+}
+.topology-scroll-area [data-block],
+.topology-scroll-area button {
+  cursor: pointer;
 }
 .topology-scale-frame {
   position: relative;
