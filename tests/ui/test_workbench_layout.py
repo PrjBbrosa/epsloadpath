@@ -55,6 +55,13 @@ def test_layout_js_supports_dock_vertical_resize():
     assert "720" in js
 
 
+def test_layout_js_uses_top_edge_dock_resize_direction():
+    js = get_workbench_layout_js()
+
+    assert "startH + startY - moveEvent.clientY" in js
+    assert "startH + moveEvent.clientY - startY" not in js
+
+
 def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
     js = get_module_tree_bind_js(bridge_element_id=77)
 

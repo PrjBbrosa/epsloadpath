@@ -207,7 +207,7 @@ def get_workbench_layout_js() -> str:
       var startY = event.clientY;
       var startH = dock.getBoundingClientRect().height;
       function move(moveEvent) {
-        setDockHeight(startH + moveEvent.clientY - startY);
+        setDockHeight(startH + startY - moveEvent.clientY);
       }
       function up(upEvent) {
         handle.classList.remove('active');
