@@ -86,9 +86,12 @@ class BearingBlock(BlockBase):
             "e": e,
             "Y": Y,
         }
-        if P0_N <= 0.0:
+        has_applied_load = radial_force_N > 0.0 or axial_force_N > 0.0
+        if not has_applied_load:
             checks["load_case"] = "无载"
             warnings.append("零载荷工况，静安全和寿命按无穷大处理")
+        elif P0_N <= 0.0 and not bearing_data.axial_capable:
+            checks["load_case"] = "轴向载荷超适用范围"
 
         return BlockResult(
             outputs={

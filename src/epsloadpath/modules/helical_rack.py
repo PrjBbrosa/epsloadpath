@@ -48,9 +48,10 @@ def calculate_helical_pinion_rack_mesh(input_data: HelicalPinionRackInput) -> He
     axial_force_N = tangential_force_N * tan(radians(input_data.helix_angle_deg))
     radial_force_N = abs(tangential_force_N) * tan(radians(input_data.transverse_pressure_angle_deg))
 
-    # 附加弯矩：轴向力在分度圆半径处产生弯矩 My = Fa × r
+    # 附加弯矩：接触点位于分离力相反侧，平移到轴线产生 My = Fa × (-r)
     r_mm = input_data.pinion_pitch_diameter_mm / 2.0
-    moment_y_Nmm = axial_force_N * r_mm
+    contact_lever_z_mm = -r_mm
+    moment_y_Nmm = axial_force_N * contact_lever_z_mm
 
     shaft_load = ShaftLoad(
         name="helical_mesh",
@@ -84,6 +85,6 @@ def calculate_helical_pinion_rack_mesh(input_data: HelicalPinionRackInput) -> He
             TraceStep(name="rack_load_U_行程力", expression="Ft·η", value=rack_load.force_u_N),
             TraceStep(name="rack_load_V_侧向力", expression="Fa", value=rack_load.force_v_N),
             TraceStep(name="rack_load_W_分离力", expression="Fr", value=rack_load.force_w_N),
-            TraceStep(name="My_附加弯矩", expression="Fa·r", value=moment_y_Nmm),
+            TraceStep(name="My_附加弯矩", expression="Fa·(-r)", value=moment_y_Nmm),
         ],
     )

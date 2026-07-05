@@ -1,7 +1,9 @@
 """打包运行时辅助函数测试：跨平台缓存目录与 ui.run 参数开关。"""
 
 import inspect
+from pathlib import Path
 import tempfile
+import tomllib
 
 from epsloadpath.ui.app import _prepare_cache_env, _run_kwargs, main
 
@@ -47,3 +49,9 @@ def test_main_accepts_native_keyword_only_arg():
     param = sig.parameters["native"]
     assert param.kind is inspect.Parameter.KEYWORD_ONLY
     assert param.default is False
+
+
+def test_pyproject_includes_bearing_json_package_data():
+    pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+
+    assert pyproject["tool"]["setuptools"]["package-data"]["epsloadpath"] == ["data/**/*.json"]

@@ -89,6 +89,14 @@ def test_left_path_and_rack_are_interactive():
     assert 'data-block="rack"' in html
 
 
+def test_input_bearings_are_clickable_reaction_nodes():
+    """输入小齿轮上下轴承应能打开反力详情。"""
+    html = render_topology_html(block_values={})
+
+    assert 'data-block="input_brg_upper"' in html
+    assert 'data-block="input_brg_lower"' in html
+
+
 def test_topology_html_keeps_clear_gap_between_input_shaft_and_mesh():
     """左侧输入轴与齿轮齿条啮合之间应留出明显视觉间距。"""
     html = render_topology_html(block_values={})
@@ -127,6 +135,16 @@ def test_topology_html_porsche_style():
     assert "#d0ccc6" in html
 
 
+def test_topology_html_has_scale_canvas_contract():
+    """拓扑内部保持固定工程坐标，外层容器可按宽度缩放。"""
+    html = render_topology_html(block_values={})
+
+    assert 'class="topology-canvas"' in html
+    assert "width:960px" in html
+    assert "height:800px" in html
+    assert "transform-origin:top left" in html
+
+
 def test_topology_bind_js_contains_click_handler():
     """拓扑图事件绑定 JS 包含即时单击、空白区关闭和桥接派发。"""
     from epsloadpath.ui.topology import get_topology_bind_js
@@ -147,6 +165,17 @@ def test_topology_bind_js_treats_structural_nodes_as_non_background():
     js = get_topology_bind_js(bridge_element_id=42)
 
     assert "[data-node]" in js
+
+
+def test_topology_bind_js_sets_scale_variable():
+    """绑定脚本应根据中栏宽度设置拓扑缩放变量。"""
+    from epsloadpath.ui.topology import get_topology_bind_js
+
+    js = get_topology_bind_js(bridge_element_id=42)
+
+    assert "--topology-scale" in js
+    assert "minHeight" in js
+    assert "resize" in js
 
 
 def test_selected_and_linked_attributes_injected():

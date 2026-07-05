@@ -1,6 +1,8 @@
 from copy import deepcopy
+import inspect
 
 from epsloadpath.assemblies.sweep import WatchItem
+import epsloadpath.ui.app as app_module
 from epsloadpath.ui.watch_panel import WatchPanelState, format_watch_value
 from epsloadpath.ui.app import (
     APP_CSS,
@@ -135,9 +137,12 @@ def test_reset_to_default_state_preserves_watch_items_and_refreshes_values():
     assert reset_state.selection.linked_group is None
 
 
-def test_app_css_allows_topology_horizontal_scroll_for_wide_layout():
+def test_app_css_clips_scaled_topology_without_horizontal_scroll():
     assert ".topology-container" in APP_CSS
-    assert "overflow-x: auto" in APP_CSS or "overflow-x:auto" in APP_CSS
+    assert "overflow: hidden" in APP_CSS
+    assert "overflow-x: auto" not in APP_CSS
+    assert ".form-group-selected" in APP_CSS
+    assert ".detail-output-row" in APP_CSS
 
 
 def test_recalculate_preserves_selection_and_reads_dual_extras():
@@ -156,6 +161,22 @@ def test_recalculate_preserves_selection_and_reads_dual_extras():
     assert next_state.error_message is None
     assert next_state.dual_input_data.driver_input_torque_Nm == 7.5
     assert next_state.selection.selected_block_id == "rack"
+
+
+def test_form_group_state_class_reflects_selected_topology_block():
+    from epsloadpath.ui.app import form_group_state_class
+
+    state = handle_topology_event(build_initial_state(), block_id="wheel_shaft", click_type="click")
+
+    assert form_group_state_class(state, "wheel_support") == "form-group-selected"
+    assert form_group_state_class(state, "worm_support") == ""
+
+
+def test_topology_binding_is_not_delayed_by_timer():
+    source = inspect.getsource(app_module._render_topology_column)
+
+    assert "ui.timer(0.5" not in source
+    assert "run_javascript" in source
 
 
 def test_active_detail_and_summary_switch_on_selection():
@@ -193,3 +214,58 @@ def test_background_clears_selection_to_summary():
 
     assert cleared.selection.selected_block_id is None
     assert get_active_detail_model(cleared) is None
+
+
+class _FakeUiNode:
+    def __init__(self, root):
+        self.root = root
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def classes(self, value):
+        self.root.classes.append(value)
+        return self
+
+    def props(self, value):
+        self.root.props.append(value)
+        return self
+
+
+class _FakeUi:
+    def __init__(self):
+        self.html_fragments = []
+        self.button_labels = []
+        self.classes = []
+        self.props = []
+
+    def element(self, _tag):
+        return _FakeUiNode(self)
+
+    def html(self, fragment):
+        self.html_fragments.append(fragment)
+
+    def button(self, label, on_click=None):
+        self.button_labels.append(label)
+        assert on_click is not None
+        return _FakeUiNode(self)
+
+
+def test_detail_output_rows_render_native_pin_buttons():
+    from epsloadpath.ui.app import _render_detail_content_sections
+
+    state = handle_topology_event(build_initial_state(), block_id="wheel_shaft", click_type="click")
+    detail = get_active_detail_model(state)
+    fake_ui = _FakeUi()
+    pinned = []
+
+    assert detail is not None
+    assert detail.output_rows
+
+    _render_detail_content_sections(fake_ui, detail, lambda item: pinned.append(item))
+
+    assert "left_reaction.force_y_N" in "".join(fake_ui.html_fragments)
+    assert fake_ui.button_labels.count("Pin") >= 1

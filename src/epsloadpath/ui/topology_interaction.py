@@ -545,14 +545,19 @@ def _build_block_input_info_from_graph(
                 output=input_info,
             )
             continue
-        for conn_index, conn in enumerate(graph._connections):
+        merge_index = 0
+        for conn in graph._connections:
             if conn.to_block != block_id or conn.to_port != port.name:
                 continue
             upstream = block_results.get(conn.from_block)
             if upstream is None:
                 continue
             value = upstream.outputs.get(conn.from_port)
-            field_prefix = port.name if not conn.merge_as_list else f"{port.name}[{conn_index}]"
+            if conn.merge_as_list:
+                field_prefix = f"{port.name}[{merge_index}]"
+                merge_index += 1
+            else:
+                field_prefix = port.name
             _flatten_input_value(
                 prefix=field_prefix,
                 value=value,

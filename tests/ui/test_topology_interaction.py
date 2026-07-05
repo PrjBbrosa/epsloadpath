@@ -232,3 +232,16 @@ def test_detail_model_input_pinion_bearing_watch_mapping(minimal_dual_pinion_inp
         assert field.watch_item is not None
         value = extract_watch_value(block_results, field.watch_item)
         assert not math.isnan(float(value))
+
+
+def test_detail_input_load_indices_are_port_local(minimal_dual_pinion_input):
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+
+    detail = build_dual_detail_model("rack", minimal_dual_pinion_input, result)
+
+    assert detail is not None
+    assert detail.content is not None
+    assert "loads[0].force_u_N" in detail.content.input_html
+    assert "loads[1].force_u_N" in detail.content.input_html
+    assert "loads[2].force_u_N" not in detail.content.input_html
+    assert "loads[8].force_u_N" not in detail.content.input_html

@@ -88,6 +88,8 @@ def test_roller_pure_axial_warns_out_of_range():
     out = _run_with("NU205", fx=2000.0, fy=0.0, fz=0.0)
 
     assert any("轴向" in warning for warning in out["checks"]["warnings"])
+    assert out["checks"].get("load_case") != "无载"
+    assert not any("零载荷" in warning for warning in out["checks"]["warnings"])
 
 
 def test_roller_combined_load_still_warns_on_axial():

@@ -3,7 +3,7 @@
 公式来源: DIN 3996:2019, Niemann Maschinenelemente Band 3
 经验系数: 无硬编码经验系数，所有参数由用户输入
 假设条件: 刚性啮合，忽略热变形和弹性变形，单齿啮合
-适用工况: 静态/准静态，转速 < 3000 rpm，仅蜗杆驱动（正输入扭矩）；反拖未建模
+适用工况: 静态/准静态，转速 < 3000 rpm，蜗杆驱动非负输入扭矩；反拖未建模
 简化条件: 忽略齿面磨损，忽略轴向窜动
 
 设计决策（方案B）:
@@ -40,11 +40,11 @@ def calculate_worm_gear_mesh(input_data: WormGearMeshInput) -> WormGearMeshResul
       7. T₂ = Fa1·d₂/2                           蜗轮输出扭矩
 
     输入边界:
-      torque_input_Nm 必须为正；零/负输入对应反拖或无驱动工况，需要独立模型。
+      torque_input_Nm 可为零或正；负输入对应反拖工况，需要独立模型。
     """
-    if input_data.torque_input_Nm <= 0.0:
+    if input_data.torque_input_Nm < 0.0:
         raise UnsupportedConfigurationError(
-            "蜗杆副暂不支持零/负输入扭矩（反拖工况需独立的反拖效率/自锁模型）"
+            "蜗杆副暂不支持负输入扭矩（反拖工况需独立的反拖效率/自锁模型）"
         )
 
     # 单位转换
@@ -83,10 +83,10 @@ def calculate_worm_gear_mesh(input_data: WormGearMeshInput) -> WormGearMeshResul
     Ft2 = Fa1   # 蜗轮切向力 = 蜗杆轴向力
 
     # 附加弯矩：齿面力作用在分度圆半径处，平移到轴线产生集中弯矩
-    # r⃗ × F⃗ = (0, 0, r) × (Fx, Fy, Fz) → My = r·Fx（轴向力产生弯矩）
+    # 蜗杆侧接触点位于分离力相反侧，蜗轮侧径向力已反号，力臂保持正向。
     r1_mm = input_data.worm_pitch_diameter_mm / 2.0   # 蜗杆分度圆半径
     r2_mm = input_data.wheel_pitch_diameter_mm / 2.0   # 蜗轮分度圆半径
-    worm_moment_y_Nmm = Fa1 * r1_mm    # 蜗杆轴向力在蜗杆分度圆处的弯矩
+    worm_moment_y_Nmm = Fa1 * -r1_mm   # 蜗杆轴向力在蜗杆分度圆处的弯矩
     wheel_moment_y_Nmm = Fa2 * r2_mm   # 蜗轮轴向力在蜗轮分度圆处的弯矩
 
     worm_load = ShaftLoad(
@@ -110,7 +110,7 @@ def calculate_worm_gear_mesh(input_data: WormGearMeshInput) -> WormGearMeshResul
     assumptions = [
         "DIN 3996 标准力分解",
         "刚性啮合，忽略热变形和弹性变形",
-        "仅支持蜗杆驱动正输入扭矩；反拖工况未建模",
+        "支持蜗杆驱动非负输入扭矩；负扭矩反拖工况未建模",
         f"啮合效率 η={eta:.4f}（主输入）",
         f"等效摩擦系数 μ_eff={mu_eff:.6f}（从η反推）",
     ]
@@ -132,7 +132,7 @@ def calculate_worm_gear_mesh(input_data: WormGearMeshInput) -> WormGearMeshResul
         TraceStep(name="T2_蜗轮输出扭矩", expression="Fa1·d₂/2", value=output_torque_Nm),
         TraceStep(name="i_传动比", expression="d₂/(d₁·tan(γ))", value=i),
         TraceStep(name="T2_验证_功率平衡", expression="T₁·i·η", value=input_data.torque_input_Nm * i * eta),
-        TraceStep(name="My_worm_附加弯矩", expression="Fa1·r₁", value=worm_moment_y_Nmm),
+        TraceStep(name="My_worm_附加弯矩", expression="Fa1·(-r₁)", value=worm_moment_y_Nmm),
         TraceStep(name="My_wheel_附加弯矩", expression="Fa2·r₂", value=wheel_moment_y_Nmm),
     ]
 

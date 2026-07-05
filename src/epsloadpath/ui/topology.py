@@ -309,12 +309,26 @@ def get_topology_bind_js(bridge_element_id: int) -> str:
     return f"""
 (function() {{
   var container = document.querySelector('.topology-container');
-  if (!container) {{ console.warn('topology-container not found'); return; }}
-  var bridge = getHtmlElement({bridge_element_id});
-  if (!bridge) {{ console.warn('topology bridge not found'); return; }}
-  function emitBlockEvent(detail) {{
-    bridge.dispatchEvent(new CustomEvent('block_event', {{
-      detail: detail,
+	  if (!container) {{ console.warn('topology-container not found'); return; }}
+	  var bridge = getHtmlElement({bridge_element_id});
+	  if (!bridge) {{ console.warn('topology bridge not found'); return; }}
+	  function fitTopology() {{
+	    var canvas = container.querySelector('.topology-canvas');
+	    if (!canvas) return;
+	    var padding = 32;
+	    var available = Math.max(1, container.clientWidth - padding);
+	    var scale = Math.min(1, available / {_WIDTH});
+	    container.style.setProperty('--topology-scale', String(scale));
+	    container.style.minHeight = Math.ceil({_HEIGHT} * scale + padding) + 'px';
+	  }}
+	  fitTopology();
+	  if (!container._topoResizeBound) {{
+	    container._topoResizeBound = true;
+	    window.addEventListener('resize', fitTopology);
+	  }}
+	  function emitBlockEvent(detail) {{
+	    bridge.dispatchEvent(new CustomEvent('block_event', {{
+	      detail: detail,
       bubbles: true
     }}));
   }}
@@ -364,8 +378,8 @@ def render_topology_html(
         return block_id is not None and block_id in linked_ids and block_id != selected_block_id
 
     parts: list[str] = [
-        f'<div style="position:relative;width:{_WIDTH}px;height:{_HEIGHT}px;'
-        f'background:{_BG};margin:0 auto;overflow:hidden;">',
+        f'<div class="topology-canvas" style="position:relative;width:{_WIDTH}px;height:{_HEIGHT}px;'
+        f'background:{_BG};margin:0;overflow:hidden;transform-origin:top left;">',
         "<style>"
         '[data-selected="1"]{outline:2px solid #cc0000;outline-offset:1px;}'
         '[data-linked="1"]{background:#faf3f0!important;}'
@@ -384,12 +398,18 @@ def render_topology_html(
         _render_bearing(
             "input_brg_upper", "BRG·U", *_INPUT_BRG_U,
             fix=fix_flags.get("input_brg_upper", True),
+            block_id="input_brg_upper",
+            selected=is_selected("input_brg_upper"),
+            linked=is_linked("input_brg_upper"),
         )
     )
     parts.append(
         _render_bearing(
             "input_brg_lower", "BRG·L", *_INPUT_BRG_L,
             fix=fix_flags.get("input_brg_lower", False),
+            block_id="input_brg_lower",
+            selected=is_selected("input_brg_lower"),
+            linked=is_linked("input_brg_lower"),
         )
     )
     parts.append(

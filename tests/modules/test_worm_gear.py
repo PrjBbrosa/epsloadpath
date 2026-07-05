@@ -322,9 +322,19 @@ class TestInvalidInputs:
         with pytest.raises(UnsupportedConfigurationError, match="反拖"):
             calculate_worm_gear_mesh(_worm_input(-5.0))
 
-    def test_zero_torque_rejected(self):
-        with pytest.raises(UnsupportedConfigurationError):
-            calculate_worm_gear_mesh(_worm_input(0.0))
+    def test_zero_torque_returns_zero_loads(self):
+        """零扭矩是良定无驱动静态点，不应按反拖拒绝。"""
+        result = calculate_worm_gear_mesh(_worm_input(0.0))
+
+        assert result.output_torque_Nm == pytest.approx(0.0)
+        assert result.worm_load.force_x_N == pytest.approx(0.0)
+        assert result.worm_load.force_y_N == pytest.approx(0.0)
+        assert result.worm_load.force_z_N == pytest.approx(0.0)
+        assert result.worm_load.moment_y_Nmm == pytest.approx(0.0)
+        assert result.wheel_load.force_x_N == pytest.approx(0.0)
+        assert result.wheel_load.force_y_N == pytest.approx(0.0)
+        assert result.wheel_load.force_z_N == pytest.approx(0.0)
+        assert result.wheel_load.moment_y_Nmm == pytest.approx(0.0)
 
 
 # ---------------------------------------------------------------------------
@@ -380,6 +390,15 @@ class TestInvariants:
         assert result.worm_load.force_x_N == pytest.approx(result.wheel_load.force_y_N, rel=1e-10)
         # 径向力大小相同，方向相反
         assert result.worm_load.force_z_N == pytest.approx(-result.wheel_load.force_z_N, rel=1e-10)
+
+    def test_worm_side_added_moment_opposes_radial_contact_direction(self):
+        """蜗杆侧分离力与接触点平移产生的 My 应为相反号。"""
+        result = calculate_worm_gear_mesh(_worm_input(10.0))
+
+        assert result.worm_load.force_z_N > 0
+        assert result.worm_load.moment_y_Nmm < 0
+        assert result.worm_load.force_z_N * result.worm_load.moment_y_Nmm < 0
+        assert result.wheel_load.force_z_N * result.wheel_load.moment_y_Nmm < 0
 
     @pytest.mark.parametrize("T1,d1,d2,gamma,alpha_n,eta", [
         (10.0, 20.0, 100.0, 15.0, 20.0, 0.8),

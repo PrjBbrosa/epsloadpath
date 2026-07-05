@@ -25,6 +25,7 @@ from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_defau
 from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
 from epsloadpath.ui.topology_interaction import (
     DetailModel,
+    DrawerOutputRow,
     SummaryEntry,
     TopologySelectionState,
     build_bearing_fix_flags,
@@ -182,6 +183,15 @@ body {
   padding: 13px;
   border-radius: 5px;
   background: #faf8f5;
+  border: 1px solid transparent;
+}
+.form-group-selected {
+  border-color: #cc0000;
+  background: #fff;
+}
+.form-group-linked {
+  border-color: rgba(204, 0, 0, 0.24);
+  background: #faf3f0;
 }
 .group-title {
   font-size: 16px;
@@ -210,8 +220,11 @@ body {
   background: #f2f0ed;
   border: 1px solid #d0ccc6;
   padding: 16px;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: hidden;
+  --topology-scale: 1;
+}
+.topology-container .topology-canvas {
+  transform: scale(var(--topology-scale));
 }
 .topology-stage {
   display: grid;
@@ -229,6 +242,16 @@ body {
 }
 .popup-row:last-child {
   border-bottom: none;
+}
+.detail-output-row {
+  grid-template-columns: minmax(150px, 1fr) minmax(84px, auto) auto;
+}
+.detail-output-row .popup-label {
+  overflow-wrap: anywhere;
+}
+.detail-output-row .popup-value {
+  text-align: right;
+  white-space: nowrap;
 }
 .popup-label {
   font-size: 10px;
@@ -438,6 +461,17 @@ def _linked_block_ids_for_state(state: WorkbenchState) -> tuple[str, ...]:
     if state.selection.selected_block_id is not None:
         linked.discard(state.selection.selected_block_id)
     return tuple(sorted(linked))
+
+
+def form_group_state_class(state: WorkbenchState, group_key: str) -> str:
+    """返回左栏表单组相对于当前拓扑选择的视觉状态 class。"""
+    group_blocks = set(blocks_for_form_group(group_key))
+    if state.selection.selected_block_id in group_blocks:
+        return "form-group-selected"
+    linked = set(_linked_block_ids_for_state(state))
+    if group_blocks.intersection(linked):
+        return "form-group-linked"
+    return ""
 
 
 def pin_watch_item(state: WorkbenchState, item: WatchItem) -> WorkbenchState:
@@ -651,7 +685,7 @@ def _render_input_column(
     with ui.element("div").classes("workbench-column form-card"):
         ui.html('<div class="section-title">Input</div>')
         _render_form_panel(ui, state, on_recalculate, on_select_group=on_select_group)
-        _render_dual_extras_form_group(ui, state.form_data["dual_extras"], on_select_group)
+        _render_dual_extras_form_group(ui, state, state.form_data["dual_extras"], on_select_group)
         with ui.row().classes("w-full gap-2"):
             ui.button("恢复示例", on_click=on_reset).props("outline color=grey-8")
             ui.button("重新计算", on_click=on_recalculate).props("color=red-8")
@@ -679,7 +713,7 @@ def _render_topology_column(
         bridge = ui.element("div").style("display:none")
         bridge.on("block_event", bridge_handler, ["detail"])
         bind_js = get_topology_bind_js(bridge.id)
-        ui.timer(0.5, lambda js=bind_js: ui.run_javascript(js), once=True)
+        ui.run_javascript(bind_js)
 
 
 def _render_detail_column(
@@ -723,11 +757,15 @@ def _render_detail_column(
             if detail_model.source_note:
                 ui.html(f'<div class="detail-section">{detail_model.source_note}</div>')
             if detail_model.content is not None:
-                _render_detail_content_sections(ui, detail_model)
+                _render_detail_content_sections(ui, detail_model, on_pin)
         _render_watch_panel(ui, state.watch_state, on_unpin)
 
 
-def _render_detail_content_sections(ui: Any, detail_model: DetailModel) -> None:
+def _render_detail_content_sections(
+    ui: Any,
+    detail_model: DetailModel,
+    on_pin: Callable[[WatchItem], None],
+) -> None:
     """把 DrawerContent 四段改为右栏垂直铺开。"""
     assert detail_model.content is not None
     sections = [
@@ -739,7 +777,27 @@ def _render_detail_content_sections(ui: Any, detail_model: DetailModel) -> None:
     for title, html in sections:
         with ui.element("div").classes("detail-section"):
             ui.html(f'<div class="subgroup-title">{title}</div>')
-            ui.html(html)
+            if title == "输出结果" and detail_model.output_rows:
+                _render_detail_output_rows(ui, detail_model.output_rows, on_pin)
+            else:
+                ui.html(html)
+
+
+def _render_detail_output_rows(
+    ui: Any,
+    rows: list[DrawerOutputRow],
+    on_pin: Callable[[WatchItem], None],
+) -> None:
+    """用 NiceGUI 原生按钮渲染输出行，确保 Pin 回调真实接线。"""
+    for row in rows:
+        with ui.element("div").classes("popup-row detail-output-row"):
+            ui.html(f'<div class="popup-label">{row.label}</div>')
+            ui.html(f'<div class="popup-value">{row.value_text}</div>')
+            if row.watch_item is not None:
+                ui.button(
+                    "Pin",
+                    on_click=lambda _event, item=row.watch_item: on_pin(item),
+                ).props("outline dense size=sm color=red-8")
 
 
 def _render_watch_panel(ui: Any, state: WatchPanelState, on_unpin: Callable[[str], None]) -> None:
@@ -783,6 +841,7 @@ def _render_form_panel(
             "worm_mesh",
             "蜗杆蜗轮啮合",
             form_data["worm_mesh"],
+            group_class=form_group_state_class(state, "worm_mesh"),
             on_select_group=on_select_group,
         )
         _render_mesh_form_group(
@@ -790,6 +849,7 @@ def _render_form_panel(
             "helical_mesh",
             "斜齿轮齿条啮合",
             form_data["helical_mesh"],
+            group_class=form_group_state_class(state, "helical_mesh"),
             on_select_group=on_select_group,
         )
         _render_support_form_group(
@@ -797,6 +857,7 @@ def _render_form_panel(
             "worm_support",
             "蜗杆轴支承",
             form_data["worm_support"],
+            group_class=form_group_state_class(state, "worm_support"),
             on_select_group=on_select_group,
         )
         _render_support_form_group(
@@ -804,17 +865,29 @@ def _render_form_panel(
             "wheel_support",
             "蜗轮轴支承",
             form_data["wheel_support"],
+            group_class=form_group_state_class(state, "wheel_support"),
             on_select_group=on_select_group,
         )
 
 
 def _render_dual_extras_form_group(
     ui: Any,
+    state: WorkbenchState,
     extras_data: dict[str, Any],
     on_select_group: Callable[[str], None],
 ) -> None:
     """渲染双小齿轮补充输入。"""
-    with ui.element("div").classes("form-group"):
+    group_classes = " ".join(
+        filter(
+            None,
+            [
+                form_group_state_class(state, "dual_extras.driver_input_torque_Nm"),
+                form_group_state_class(state, "dual_extras.input_pinion_support"),
+                form_group_state_class(state, "dual_extras.rack"),
+            ],
+        )
+    )
+    with ui.element("div").classes(f"form-group {group_classes}".strip()):
         _render_group_title(ui, "驾驶员输入", "dual_extras.driver_input_torque_Nm", on_select_group)
         _render_number_field(
             ui,
@@ -873,9 +946,10 @@ def _render_mesh_form_group(
     title: str,
     values: dict[str, Any],
     *,
+    group_class: str = "",
     on_select_group: Callable[[str], None] | None = None,
 ) -> None:
-    with ui.element("div").classes("form-group"):
+    with ui.element("div").classes(f"form-group {group_class}".strip()):
         _render_group_title(ui, title, key, on_select_group)
         for field_name, value in values.items():
             _render_number_field(
@@ -893,9 +967,10 @@ def _render_support_form_group(
     title: str,
     values: dict[str, Any],
     *,
+    group_class: str = "",
     on_select_group: Callable[[str], None] | None = None,
 ) -> None:
-    with ui.element("div").classes("form-group"):
+    with ui.element("div").classes(f"form-group {group_class}".strip()):
         _render_group_title(ui, title, key, on_select_group)
         ui.html('<div class="subgroup-title">left bearing</div>')
         _render_text_field(ui, "name", values["left_bearing"], ("name",), values["left_bearing"]["name"])

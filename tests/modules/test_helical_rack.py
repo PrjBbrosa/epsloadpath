@@ -106,3 +106,22 @@ def test_negative_torque_flips_travel_but_not_separation():
     assert result.rack_load.force_w_N == pytest.approx(400.0 * math.tan(math.radians(25.0)))
     assert result.rack_load.force_w_N > 0
     assert result.shaft_load.force_z_N == pytest.approx(400.0 * math.tan(math.radians(25.0)))
+
+
+def test_added_moment_opposes_radial_contact_direction_for_positive_torque():
+    """正向啮合时，分离力与由接触点平移产生的 My 应为相反号。"""
+    result = calculate_helical_pinion_rack_mesh(
+        HelicalPinionRackInput(
+            torque_input_Nm=10.0,
+            pinion_pitch_diameter_mm=50.0,
+            helix_angle_deg=20.0,
+            transverse_pressure_angle_deg=25.0,
+            mesh_efficiency=0.9,
+            mesh_position_x_mm=90.0,
+            rack_mesh_position_u_mm=120.0,
+        )
+    )
+
+    assert result.shaft_load.force_z_N > 0
+    assert result.shaft_load.moment_y_Nmm < 0
+    assert result.shaft_load.force_z_N * result.shaft_load.moment_y_Nmm < 0
