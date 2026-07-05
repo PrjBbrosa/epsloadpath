@@ -103,4 +103,8 @@ def test_layout_js_persists_module_tree_group_open_state():
     js = get_workbench_layout_js()
     assert "data-tree-group-toggle" in js
     assert "eps.wb.treeGroups" in js
-    assert "module-tree-group collapsed" in js
+    assert "data-tree-active" in js
+    assert "classList.remove('collapsed')" in js
+    assert "classList.toggle('collapsed'" in js
+    assert "writeTreeGroups(groups)" in js
+    assert "writeTreeGroups(next)" in js

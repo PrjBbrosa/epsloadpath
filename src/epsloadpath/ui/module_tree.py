@@ -45,8 +45,9 @@ def build_module_tree_html(
     for key, title, block_ids in _TREE_SECTIONS:
         status = _group_status(key, active_group, block_ids, block_values)
         collapsed_class = "" if key == active_group else " collapsed"
+        active_attr = ' data-tree-active="1"' if key == active_group else ""
         parts.append(
-            f'<div class="module-tree-group{collapsed_class}" data-tree-group="{escape(key)}">'
+            f'<div class="module-tree-group{collapsed_class}" data-tree-group="{escape(key)}"{active_attr}>'
             f'<button class="module-tree-group-head" data-tree-group-toggle="{escape(key)}" type="button">'
             f'<span class="module-tree-group-title">{escape(title)}</span>'
             f'<span class="module-tree-group-status">{escape(status)}</span>'

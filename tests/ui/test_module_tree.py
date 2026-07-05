@@ -43,6 +43,7 @@ def test_module_tree_wraps_blocks_in_collapsible_groups():
     assert 'class="module-tree-root"' in html
     assert 'data-tree-group="input"' in html
     assert 'data-tree-group="assist"' in html
+    assert 'data-tree-group="assist" data-tree-active="1"' in html
     assert 'data-tree-group="output"' in html
     assert 'data-tree-group-toggle="assist"' in html
     assert 'data-tree-group-body="assist"' in html

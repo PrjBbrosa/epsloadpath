@@ -291,15 +291,22 @@ def get_workbench_layout_js() -> str:
   }
 
   function bindModuleTreeGroups() {
-    var collapsedClassName = 'module-tree-group collapsed';
     var groups = readTreeGroups();
+    var changed = false;
     document.querySelectorAll('[data-tree-group]').forEach(function(group) {
       var key = group.getAttribute('data-tree-group');
       if (Object.prototype.hasOwnProperty.call(groups, key)) {
         group.classList.toggle('collapsed', groups[key] === false);
       }
-      group.dataset.treeGroupClass = collapsedClassName;
+      if (group.getAttribute('data-tree-active') === '1') {
+        group.classList.remove('collapsed');
+        if (groups[key] !== true) {
+          groups[key] = true;
+          changed = true;
+        }
+      }
     });
+    if (changed) writeTreeGroups(groups);
     document.querySelectorAll('[data-tree-group-toggle]').forEach(function(button) {
       if (button._treeGroupBound) return;
       button._treeGroupBound = true;
