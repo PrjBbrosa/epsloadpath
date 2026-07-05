@@ -141,6 +141,7 @@ def test_app_css_allows_scaled_topology_scroll_area():
     assert ".topology-container" in APP_CSS
     assert ".topology-scroll-area" in APP_CSS
     assert ".topology-scale-frame" in APP_CSS
+    assert "margin-inline: auto" in APP_CSS
     assert "overflow: auto" in APP_CSS
     assert ".topology-container {\n  position: relative;" in APP_CSS
     assert ".form-group-selected" in APP_CSS

@@ -154,7 +154,9 @@ def get_workbench_layout_js() -> str:
     frame.style.height = Math.ceil(content.offsetHeight * scale) + 'px';
     var label = document.getElementById('topo-zoom-level');
     if (label) label.textContent = Math.round(userScale * 100) + '%';
-    centerTopologyView(false);
+    window.requestAnimationFrame(function() {
+      centerTopologyView(false);
+    });
   }
 
   function centerTopologyView(force) {

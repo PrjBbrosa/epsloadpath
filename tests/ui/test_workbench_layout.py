@@ -90,6 +90,7 @@ def test_layout_js_supports_topology_drag_pan_and_centering():
     js = get_workbench_layout_js()
     assert "centerTopologyView" in js
     assert "bindTopologyPan" in js
+    assert "requestAnimationFrame(function()" in js
     assert "scrollLeft" in js
     assert "scrollTop" in js
     assert "topo-center" in js

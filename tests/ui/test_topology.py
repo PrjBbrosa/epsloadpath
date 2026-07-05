@@ -176,6 +176,8 @@ def test_topology_bind_js_separates_fit_scale_from_user_scale():
     assert "--topology-fit-scale" in js
     assert "--topology-user-scale" not in js
     assert "--topology-scale" not in js
+    assert "available /" not in js
+    assert "Math.min(1" not in js
     assert "minHeight" in js
     assert "resize" in js
 
@@ -242,6 +244,7 @@ def test_topology_cards_use_separate_text_and_metric_bands():
     assert "topo-card-subtitle-band" in html
     assert "topo-metric-band" in html
     assert "topo-vertical-metric-band" in html
+    assert "margin-top:8px" in html
 
 
 def test_topology_layout_keeps_key_nodes_with_safe_gaps():

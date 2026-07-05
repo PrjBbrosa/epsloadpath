@@ -477,6 +477,7 @@ body {
   position: relative;
   min-width: 360px;
   min-height: 320px;
+  margin-inline: auto;
 }
 .topology-zoom-content {
   transform: scale(var(--topology-scale));

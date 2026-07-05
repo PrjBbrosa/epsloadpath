@@ -146,7 +146,8 @@ def _render_card(
             f'<div class="{metric_class}" style="min-height:{min_height}px;'
             f'background:rgba(242,240,237,0.95);display:flex;'
             f'flex-direction:column;align-items:center;justify-content:center;'
-            f'gap:1px;padding:3px 6px;box-sizing:border-box;text-align:center;">'
+            f'gap:1px;margin-top:8px;padding:3px 6px;'
+            f'box-sizing:border-box;text-align:center;">'
         )
         for key, val in values.items():
             metric_label, unit = _split_metric_unit(key)
@@ -390,8 +391,7 @@ def get_topology_bind_js(bridge_element_id: int) -> str:
 	    var frame = container.querySelector('.topology-scale-frame');
 	    if (!canvas) return;
 	    var padding = 32;
-	    var available = Math.max(1, target.clientWidth - padding);
-	    var scale = Math.min(1, available / {_WIDTH});
+	    var scale = 1;
 	    target.style.setProperty('--topology-fit-scale', String(scale));
 	    target.style.minHeight = Math.ceil({_HEIGHT} * scale + padding) + 'px';
 	  }}
