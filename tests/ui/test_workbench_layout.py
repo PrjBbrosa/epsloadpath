@@ -55,6 +55,16 @@ def test_layout_js_supports_dock_vertical_resize():
     assert "720" in js
 
 
+def test_resize_js_uses_event_delegation_and_persisted_widths():
+    js = get_workbench_layout_js()
+    assert "bindResizeHandles" in js
+    assert "closest('.wb-handle')" in js
+    assert "eps.wb.colLeft" in js
+    assert "eps.wb.colRight" in js
+    assert "420" in js
+    assert "520" in js
+
+
 def test_layout_js_uses_top_edge_dock_resize_direction():
     js = get_workbench_layout_js()
 

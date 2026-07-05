@@ -200,7 +200,7 @@ body {
   border: 1px solid #d0ccc6;
 }
 .col-left {
-  width: var(--col-left-w, 260px);
+  width: var(--col-left-w, 300px);
   flex: none;
   transition: width 0.12s;
 }
@@ -238,21 +238,34 @@ body {
   background: #f2f0ed;
 }
 .col-right {
-  width: var(--col-right-w, 360px);
+  width: var(--col-right-w, 400px);
   flex: none;
   display: flex;
   flex-direction: column;
 }
 .wb-handle {
-  width: 6px;
+  width: 12px;
   flex: none;
   cursor: col-resize;
   background: #e7e4df;
   border-left: 1px solid #d0ccc6;
   border-right: 1px solid #d0ccc6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  z-index: 2;
 }
-.wb-handle:hover {
-  background: rgba(204, 0, 0, 0.5);
+.wb-handle-grip {
+  width: 3px;
+  height: 28px;
+  border-left: 1px solid #aaa;
+  border-right: 1px solid #aaa;
+}
+.wb-handle:hover,
+.wb-handle.active {
+  background: rgba(204, 0, 0, 0.18);
 }
 .workbench-grid .form-horizontal {
   grid-template-columns: 1fr;
@@ -1152,9 +1165,9 @@ def render_workbench(
     """渲染全宽三栏工作台与底部 dock。"""
     with ui.element("div").classes("workbench-cols"):
         _render_input_column(ui, state, on_recalculate, on_reset, on_select_group, on_select_block)
-        ui.html('<div class="wb-handle" data-resize="left"></div>')
+        ui.html('<div class="wb-handle" data-resize="left"><span class="wb-handle-grip"></span></div>')
         _render_topology_column(ui, state, linked_block_ids, topology_bridge_handler)
-        ui.html('<div class="wb-handle" data-resize="right"></div>')
+        ui.html('<div class="wb-handle" data-resize="right"><span class="wb-handle-grip"></span></div>')
         _render_detail_column(ui, state, detail_model, summary, on_pin, on_select_block)
     _render_dock(ui, state, on_unpin)
     ui.run_javascript(get_workbench_layout_js())

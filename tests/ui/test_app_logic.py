@@ -179,6 +179,13 @@ def test_dock_uses_resizable_height_variable_and_large_canvas_frame():
     assert "min-height: 360px" in APP_CSS
 
 
+def test_resize_handles_are_visible_and_have_grip_rules():
+    assert "width: 12px" in APP_CSS
+    assert ".wb-handle-grip" in APP_CSS
+    assert "touch-action: none" in APP_CSS
+    assert "user-select: none" in APP_CSS
+
+
 def test_topology_toolbar_exposes_center_control():
     from epsloadpath.ui.workbench_layout import build_zoom_toolbar_html
 

@@ -229,10 +229,10 @@ def get_workbench_layout_js() -> str:
   }
 
   function applyStoredLayout() {
-    var left = numberFromStorage('eps.wb.colLeft', 260);
-    var right = numberFromStorage('eps.wb.colRight', 360);
-    document.documentElement.style.setProperty('--col-left-w', clamp(left, 200, 360) + 'px');
-    document.documentElement.style.setProperty('--col-right-w', clamp(right, 300, 460) + 'px');
+    var left = numberFromStorage('eps.wb.colLeft', 300);
+    var right = numberFromStorage('eps.wb.colRight', 400);
+    document.documentElement.style.setProperty('--col-left-w', clamp(left, 220, 420) + 'px');
+    document.documentElement.style.setProperty('--col-right-w', clamp(right, 320, 520) + 'px');
     setUserScale(currentUserScale());
     if (storage.getItem('eps.wb.leftCollapsed') === '1') {
       var leftCol = document.querySelector('.col-left');
@@ -395,33 +395,45 @@ def get_workbench_layout_js() -> str:
   }
 
   function bindResizeHandles() {
-    if (!cols || cols._wbResizeBound) return;
-    cols._wbResizeBound = true;
-    document.querySelectorAll('.wb-handle').forEach(function(handle) {
-      handle.addEventListener('pointerdown', function(event) {
-        var target = handle.getAttribute('data-resize');
-        handle.setPointerCapture(event.pointerId);
-        function move(moveEvent) {
-          var rect = cols.getBoundingClientRect();
-          if (target === 'left') {
-            var leftWidth = clamp(moveEvent.clientX - rect.left, 200, 360);
-            document.documentElement.style.setProperty('--col-left-w', leftWidth + 'px');
-            storage.setItem('eps.wb.colLeft', String(leftWidth));
-          }
-          if (target === 'right') {
-            var rightWidth = clamp(rect.right - moveEvent.clientX, 300, 460);
-            document.documentElement.style.setProperty('--col-right-w', rightWidth + 'px');
-            storage.setItem('eps.wb.colRight', String(rightWidth));
-          }
+    var shell = document.querySelector('.stage1-shell');
+    if (!shell || shell._wbResizeBound) return;
+    shell._wbResizeBound = true;
+    shell.addEventListener('pointerdown', function(event) {
+      var handle = event.target.closest('.wb-handle');
+      if (!handle || !cols) return;
+      event.preventDefault();
+      var target = handle.getAttribute('data-resize');
+      handle.classList.add('active');
+      handle.setPointerCapture(event.pointerId);
+      function move(moveEvent) {
+        var rect = cols.getBoundingClientRect();
+        if (target === 'left') {
+          var leftWidth = clamp(moveEvent.clientX - rect.left, 220, 420);
+          document.documentElement.style.setProperty('--col-left-w', leftWidth + 'px');
+          storage.setItem('eps.wb.colLeft', String(leftWidth));
         }
-        function up(upEvent) {
+        if (target === 'right') {
+          var rightWidth = clamp(rect.right - moveEvent.clientX, 320, 520);
+          document.documentElement.style.setProperty('--col-right-w', rightWidth + 'px');
+          storage.setItem('eps.wb.colRight', String(rightWidth));
+        }
+      }
+      function cleanupResize(upEvent) {
+        handle.classList.remove('active');
+        if (upEvent && handle.hasPointerCapture(upEvent.pointerId)) {
+          try {
           handle.releasePointerCapture(upEvent.pointerId);
-          window.removeEventListener('pointermove', move);
-          window.removeEventListener('pointerup', up);
+          } catch (error) {}
         }
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', up);
-      });
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', cleanupResize);
+        window.removeEventListener('pointercancel', cleanupResize);
+        handle.removeEventListener('lostpointercapture', cleanupResize);
+      }
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', cleanupResize);
+      window.addEventListener('pointercancel', cleanupResize);
+      handle.addEventListener('lostpointercapture', cleanupResize);
     });
   }
 
