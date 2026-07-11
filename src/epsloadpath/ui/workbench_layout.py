@@ -8,7 +8,7 @@ def build_zoom_toolbar_html() -> str:
     return (
         '<div class="topology-toolbar">'
         '<button id="topo-zoom-out" class="topology-tool-btn" type="button" title="缩小">-</button>'
-        '<button id="topo-zoom-reset" class="topology-tool-btn" type="button" title="重置">100%</button>'
+        '<button id="topo-zoom-reset" class="topology-tool-btn" type="button" title="重置缩放并居中">重置</button>'
         '<button id="topo-zoom-in" class="topology-tool-btn" type="button" title="放大">+</button>'
         '<button id="topo-center" class="topology-tool-btn" type="button" title="居中">居中</button>'
         '<span id="topo-zoom-level" class="topology-zoom-level" '
@@ -175,7 +175,7 @@ def get_workbench_layout_js() -> str:
 
   function centerTopologyView(force) {
     if (!scrollArea) return;
-    if (!force && storage.getItem('eps.wb.topologyUserPanned') === '1') return;
+    if (!force && window.sessionStorage.getItem('eps.wb.topologyUserPanned') === '1') return;
     programmaticCentering = true;
     scrollArea.scrollLeft = Math.max(0, (scrollArea.scrollWidth - scrollArea.clientWidth) / 2);
     scrollArea.scrollTop = Math.max(0, (scrollArea.scrollHeight - scrollArea.clientHeight) / 2 - 24);
@@ -192,7 +192,7 @@ def get_workbench_layout_js() -> str:
     scrollArea.addEventListener('pointerdown', function(event) {
       if (shouldSkipPan(event.target)) return;
       event.preventDefault();
-      storage.setItem('eps.wb.topologyUserPanned', '1');
+      window.sessionStorage.setItem('eps.wb.topologyUserPanned', '1');
       scrollArea.classList.add('is-panning');
       scrollArea.setPointerCapture(event.pointerId);
       var startX = event.clientX;
@@ -227,7 +227,7 @@ def get_workbench_layout_js() -> str:
     scrollArea._topologyScrollIntentBound = true;
     scrollArea.addEventListener('scroll', function() {
       if (programmaticCentering) return;
-      storage.setItem('eps.wb.topologyUserPanned', '1');
+      window.sessionStorage.setItem('eps.wb.topologyUserPanned', '1');
     });
   }
 
@@ -356,11 +356,11 @@ def get_workbench_layout_js() -> str:
     if (zoomOut) zoomOut.addEventListener('click', function() { setUserScale(currentUserScale() - 0.15); });
     if (zoomReset) zoomReset.addEventListener('click', function() {
       setUserScale(1);
-      storage.removeItem('eps.wb.topologyUserPanned');
+      window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
       centerTopologyView(true);
     });
     if (center) center.addEventListener('click', function() {
-      storage.removeItem('eps.wb.topologyUserPanned');
+      window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
       centerTopologyView(true);
     });
   }

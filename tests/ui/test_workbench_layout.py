@@ -147,3 +147,19 @@ def test_layout_js_clears_stale_flag_on_rerender():
     """每次重渲染后清除结果过期置灰。"""
     js = get_workbench_layout_js()
     assert "classList.remove('results-stale')" in js
+
+
+def test_zoom_toolbar_reset_button_labeled_as_action():
+    """reset 按钮标签是动作而非目标值，避免与当前缩放值标签混淆。"""
+    html = build_zoom_toolbar_html()
+    assert ">重置<" in html
+    assert 'title="重置缩放并居中"' in html
+
+
+def test_layout_js_keeps_pan_flag_in_session_storage_only():
+    """用户平移标记只在会话内生效，不跨会话禁用自动居中。"""
+    js = get_workbench_layout_js()
+    assert js.count("sessionStorage") >= 5
+    assert "storage.setItem('eps.wb.topologyUserPanned'" not in js
+    assert "storage.getItem('eps.wb.topologyUserPanned'" not in js
+    assert "storage.removeItem('eps.wb.topologyUserPanned'" not in js

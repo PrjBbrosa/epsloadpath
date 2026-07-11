@@ -388,12 +388,16 @@ def get_topology_bind_js(bridge_element_id: int) -> str:
 	  if (!bridge) {{ console.warn('topology bridge not found'); return; }}
 	  function fitTopology(target) {{
 	    var canvas = target.querySelector('.topology-canvas');
-	    var frame = container.querySelector('.topology-scale-frame');
-	    if (!canvas) return;
+	    var scrollArea = target.querySelector('.topology-scroll-area');
+	    if (!canvas || !scrollArea) return;
 	    var padding = 32;
-	    var scale = 1;
+	    var availW = scrollArea.clientWidth - padding;
+	    var availH = scrollArea.clientHeight - padding;
+	    if (availW <= 0 || availH <= 0) return;
+	    var scale = Math.min(availW / {_WIDTH}, availH / {_HEIGHT});
+	    scale = Math.max(0.35, Math.min(scale, 1.5));
 	    target.style.setProperty('--topology-fit-scale', String(scale));
-	    target.style.minHeight = Math.ceil({_HEIGHT} * scale + padding) + 'px';
+	    if (window.__epsUpdateTopologyScaleFrame) window.__epsUpdateTopologyScaleFrame();
 	  }}
 	  fitTopology(container);
 	  if (!window.__epsTopologyResizeBound) {{
