@@ -389,6 +389,39 @@ def _render_zone_labels() -> str:
     )
 
 
+def _render_legend() -> str:
+    """生成画布右上角的连线/符号图例。
+
+    位置约束：right:16/top:16，宽约 460px，避开蜗杆轴（y≥156）与 BRG·R（x870,y176）。
+    """
+    item = "display:flex;align-items:center;gap:5px;"
+    label = f"font-size:9px;color:{_TEXT_SECONDARY};letter-spacing:0.5px;white-space:nowrap;"
+    return (
+        '<div data-node="canvas_legend" style="position:absolute;right:16px;top:16px;'
+        f'display:flex;gap:14px;align-items:center;background:rgba(255,255,255,0.85);'
+        f'border:1px solid {_BORDER};padding:5px 10px;">'
+        f'<div style="{item}">'
+        f'<svg width="26" height="8"><line x1="0" y1="4" x2="19" y2="4" stroke="{_ACCENT}" '
+        'stroke-width="1.5" stroke-dasharray="5,4"/>'
+        f'<path d="M19,0.5 L26,4 L19,7.5 z" fill="{_ACCENT}"/></svg>'
+        f'<span style="{label}">载荷传递</span></div>'
+        f'<div style="{item}">'
+        f'<svg width="26" height="8"><line x1="0" y1="4" x2="26" y2="4" stroke="{_BORDER}" stroke-width="1.5"/></svg>'
+        f'<span style="{label}">支承/装配</span></div>'
+        f'<div style="{item}">'
+        f'<span style="width:10px;height:10px;border-radius:50%;border:1.5px solid {_BRG_FIX};display:inline-block;"></span>'
+        f'<span style="{label}">FIX 定位端</span></div>'
+        f'<div style="{item}">'
+        f'<span style="width:10px;height:10px;border-radius:50%;border:1.5px solid {_BRG_FLT};display:inline-block;"></span>'
+        f'<span style="{label}">FLT 浮动端</span></div>'
+        f'<div style="{item}">'
+        '<span style="width:12px;height:12px;border-radius:50%;background:#d4a843;color:#fff;'
+        'font-size:9px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;">!</span>'
+        f'<span style="{label}">校核警告</span></div>'
+        "</div>"
+    )
+
+
 def get_topology_bind_js(bridge_element_id: int) -> str:
     """返回绑定拓扑图事件的 JS 代码（不含 <script> 标签）。"""
     return f"""
@@ -482,6 +515,7 @@ def render_topology_html(
         f'<div style="position:absolute;left:28px;top:36px;font-size:16px;font-weight:700;'
         f'color:{_TEXT_PRIMARY};">双小齿轮 EPS 拓扑</div>',
         _render_zone_labels(),
+        _render_legend(),
         _render_connections(),
     ]
 

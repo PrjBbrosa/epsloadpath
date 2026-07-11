@@ -274,3 +274,15 @@ def test_topology_load_edges_use_orthogonal_routing():
     html = render_topology_html({})
     # 旧实现中输入啮合→齿条的斜线落点 x=340（起点 x=294），重写后应消失
     assert 'x1="294" y1="472" x2="340"' not in html
+
+
+def test_topology_canvas_renders_legend():
+    """画布右上角图例解释边语义、FIX/FLT 与警告徽章。"""
+    html = render_topology_html({})
+
+    assert 'data-node="canvas_legend"' in html
+    assert "载荷传递" in html
+    assert "支承/装配" in html
+    assert "FIX 定位端" in html
+    assert "FLT 浮动端" in html
+    assert "校核警告" in html
