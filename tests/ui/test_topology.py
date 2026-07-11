@@ -295,3 +295,28 @@ def test_warning_badges_rendered_for_flagged_blocks():
 
     plain = render_topology_html({})
     assert 'data-warning="1"' not in plain
+
+
+def test_static_nodes_visually_muted_and_interactive_nodes_hoverable():
+    """纯示意节点降饱和虚线边框并标记 data-static；可交互块有 hover 高亮。"""
+    html = render_topology_html({})
+
+    assert re.search(r'data-node="left_tie_rod" data-static="1"', html)
+    assert re.search(r'data-node="rack_preload_left" data-static="1"', html)
+    assert re.search(r'data-node="rack"[^>]*data-static="1"', html) is None
+    assert "border:1px dashed" in html
+    assert "[data-block]:hover" in html
+
+
+def test_metric_values_use_thousands_separator():
+    """画布数值与右栏一致使用千分位。"""
+    html = render_topology_html(
+        {
+            "worm_shaft": {"fa_N": 2985.6},
+            "rack": {"f_net_N": 5554.2},
+            "input_pinion_shaft": {"fu_N": 87.5},
+        }
+    )
+    assert "2,985.6" in html   # ≥100 → 千分位 + 1 位小数
+    assert "5,554.2" in html
+    assert "87.50" in html     # <100 → 2 位小数

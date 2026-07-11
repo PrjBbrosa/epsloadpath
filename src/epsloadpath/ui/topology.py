@@ -59,12 +59,10 @@ class TopologyRect:
 
 
 def _format_value(v: float) -> str:
-    """格式化数值，保留合理精度。"""
+    """格式化数值：与右栏一致使用千分位，|v|≥100 保留 1 位小数，其余 2 位。"""
     if abs(v) >= 100:
-        return f"{v:.1f}"
-    if abs(v) >= 10:
-        return f"{v:.2f}"
-    return f"{v:.2f}"
+        return f"{v:,.1f}"
+    return f"{v:,.2f}"
 
 
 def _split_metric_unit(key: str) -> tuple[str, str]:
@@ -95,6 +93,7 @@ def _render_card(
 
     所有可见节点都输出 `data-node`。
     只有真实交互节点才输出 `data-block`，供 JS 绑定点击事件。
+    纯示意节点输出 `data-static="1"`，视觉上降饱和（虚线边框、浅底）。
     """
     attrs = [f'data-node="{node_id}"']
     if block_id is not None:
@@ -103,11 +102,17 @@ def _render_card(
             attrs.append('data-selected="1"')
         if linked:
             attrs.append('data-linked="1"')
+    else:
+        attrs.append('data-static="1"')
+
     cursor = "pointer" if block_id is not None else "default"
+    border_style = "solid" if block_id is not None else "dashed"
+    card_bg = _CARD_BG if block_id is not None else "#f7f5f2"
+
     parts: list[str] = [
         f'<div {" ".join(attrs)} '
         f'style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:{h}px;'
-        f"background:{_CARD_BG};border:1px solid {_BORDER};border-radius:0;"
+        f"background:{card_bg};border:1px {border_style} {_BORDER};border-radius:0;"
         f"box-shadow:0 1px 2px rgba(0,0,0,0.04);cursor:{cursor};"
         f'display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;'
         f'box-sizing:border-box;'
@@ -526,6 +531,7 @@ def render_topology_html(
         "<style>"
         '[data-selected="1"]{outline:2px solid #cc0000;outline-offset:1px;}'
         '[data-linked="1"]{background:#faf3f0!important;}'
+        "[data-block]:hover{box-shadow:0 0 0 2px rgba(204,0,0,0.18);}"
         "</style>",
         # 主标题
         f'<div style="position:absolute;left:28px;top:18px;font-size:10px;letter-spacing:1.6px;'
