@@ -257,3 +257,20 @@ def test_topology_layout_keeps_key_nodes_with_safe_gaps():
     assert rects["worm_shaft"].bottom <= rects["worm_mesh"].top - 18
     assert rects["rack"].top >= rects["assist_pinion_mesh"].bottom + 32
     assert rects["input_pinion_shaft"].width >= 78
+
+
+def test_topology_connections_show_load_direction_arrows():
+    """载荷传递边全部带方向箭头：驾驶员→齿条、电机路径→齿条、齿条→拉杆。"""
+    html = render_topology_html({})
+
+    assert '<marker id="load-arrow"' in html
+    assert html.count('marker-end="url(#load-arrow)"') == 9
+    # 支承/装配实线不带箭头
+    assert 'stroke="#d0ccc6" stroke-width="1.2" marker-end' not in html
+
+
+def test_topology_load_edges_use_orthogonal_routing():
+    """传力边沿部件中心线正交布线，不再出现斜向魔法落点。"""
+    html = render_topology_html({})
+    # 旧实现中输入啮合→齿条的斜线落点 x=340（起点 x=294），重写后应消失
+    assert 'x1="294" y1="472" x2="340"' not in html

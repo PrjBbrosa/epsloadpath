@@ -286,7 +286,12 @@ def get_topology_layout_rects() -> dict[str, TopologyRect]:
 
 
 def _render_connections() -> str:
-    """生成 SVG 连接线覆盖层，所有坐标严格对齐组件边缘。"""
+    """生成 SVG 连接线覆盖层，所有坐标严格对齐组件边缘。
+
+    边语义约定（与画布图例一致）：
+    - solid 灰实线   = 支承/装配约束，无方向；
+    - load  红虚线箭头 = 载荷传递，箭头指向载荷流出方向。
+    """
     lines: list[str] = []
     rects = get_topology_layout_rects()
     driver = rects["driver_input"]
@@ -304,57 +309,63 @@ def _render_connections() -> str:
             f'stroke="{_BORDER}" stroke-width="1.2"/>'
         )
 
-    def dashed(x1: int, y1: int, x2: int, y2: int) -> str:
+    def load(x1: int, y1: int, x2: int, y2: int) -> str:
+        """载荷传递边：终点 (x2, y2) 为载荷流出方向，带箭头。"""
         return (
             f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" '
-            f'stroke="{_ACCENT}" stroke-width="1.5" stroke-dasharray="5,4" opacity="0.85"/>'
+            f'stroke="{_ACCENT}" stroke-width="1.5" stroke-dasharray="5,4" '
+            f'opacity="0.85" marker-end="url(#load-arrow)"/>'
         )
 
     # ── 左侧输入路径 ──
-    # 轴承 → 输入轴 (水平短线)
     input_center_x = input_shaft.x + input_shaft.width // 2
-    lines.append(solid(input_center_x, driver.bottom, input_center_x, input_shaft.top))
-    lines.append(solid(76, 252, input_shaft.x, 252))   # BRG upper right → shaft left
-    lines.append(solid(76, 452, input_shaft.x, 452))   # BRG lower right → shaft left
-    # 输入轴 → 输入啮合 (水平虚线)
+    # 驾驶员输入 → 输入小齿轮轴（载荷入口）
+    lines.append(load(input_center_x, driver.bottom, input_center_x, input_shaft.top))
+    # 轴承 → 输入轴（支承约束）
+    lines.append(solid(76, 252, input_shaft.x, 252))
+    lines.append(solid(76, 452, input_shaft.x, 452))
+    # 输入轴 → 输入啮合
     input_mesh_center_y = input_mesh.y + input_mesh.height // 2
-    lines.append(dashed(input_shaft.right, input_mesh_center_y, input_mesh.x, input_mesh_center_y))
-    # 输入啮合 → 齿条 (斜向虚线)
-    lines.append(dashed(input_mesh.x + input_mesh.width // 2, input_mesh.bottom, 340, rack.top))
+    lines.append(load(input_shaft.right, input_mesh_center_y, input_mesh.x, input_mesh_center_y))
+    # 输入啮合 → 齿条（沿啮合中心线垂直下行）
+    input_mesh_center_x = input_mesh.x + input_mesh.width // 2
+    lines.append(load(input_mesh_center_x, input_mesh.bottom, input_mesh_center_x, rack.top))
 
     # ── 右侧助力路径（电机与蜗杆轴同轴水平排列） ──
-    # 电机 → 蜗杆轴承 L (水平实线)
-    lines.append(solid(528, 201, 540, 201))   # motor right → BRG L left
-    # 蜗杆轴承 L → 蜗杆轴 (水平实线)
-    lines.append(solid(588, 201, worm_shaft.x, 201))   # BRG L right → shaft left
-    # 蜗杆轴 → 蜗杆轴承 R (水平实线)
-    lines.append(solid(worm_shaft.right, 201, _BRG_WORM_R[0], 201))   # shaft right → BRG R left
-    # 蜗杆轴 → 蜗杆蜗轮副 (垂直虚线)
-    worm_center_x = worm_mesh.x + worm_mesh.width // 2
-    lines.append(dashed(worm_center_x, worm_shaft.bottom, worm_center_x, worm_mesh.top))
-    # 蜗杆蜗轮副 → 助力小齿轮轴 (垂直虚线)
-    lines.append(dashed(worm_center_x, worm_mesh.bottom, wheel_shaft.x + wheel_shaft.width // 2, wheel_shaft.top))
-    # 助力小齿轮轴 → 轴承 (水平短实线)
+    lines.append(solid(528, 201, 540, 201))            # motor → BRG L（同轴装配）
+    lines.append(solid(588, 201, worm_shaft.x, 201))   # BRG L → shaft
+    lines.append(solid(worm_shaft.right, 201, _BRG_WORM_R[0], 201))
+    # 蜗杆轴 → 蜗杆蜗轮副 → 助力小齿轮轴：统一沿助力轴中心线垂直下行
+    assist_axis_x = wheel_shaft.x + wheel_shaft.width // 2
+    lines.append(load(assist_axis_x, worm_shaft.bottom, assist_axis_x, worm_mesh.top))
+    lines.append(load(assist_axis_x, worm_mesh.bottom, assist_axis_x, wheel_shaft.top))
     lines.append(solid(wheel_shaft.right, 366, _BRG_WHEEL_L[0], 366))
     lines.append(solid(wheel_shaft.right, 526, _BRG_WHEEL_R[0], 526))
-    # 助力小齿轮轴 → 助力啮合 (水平虚线)
+    # 助力小齿轮轴 → 助力啮合
     assist_mesh_center_y = assist_mesh.y + assist_mesh.height // 2
-    lines.append(dashed(wheel_shaft.x, assist_mesh_center_y, assist_mesh.right, assist_mesh_center_y))
-    # 助力啮合 → 齿条 (垂直虚线)
-    lines.append(dashed(assist_mesh.x + assist_mesh.width // 2, assist_mesh.bottom, assist_mesh.x + assist_mesh.width // 2, rack.top))
+    lines.append(load(wheel_shaft.x, assist_mesh_center_y, assist_mesh.right, assist_mesh_center_y))
+    # 助力啮合 → 齿条
+    assist_mesh_center_x = assist_mesh.x + assist_mesh.width // 2
+    lines.append(load(assist_mesh_center_x, assist_mesh.bottom, assist_mesh_center_x, rack.top))
 
     # ── 底部输出结构 ──
-    # 拉杆 → 齿条 (水平实线)
     rack_center_y = rack.y + rack.height // 2
-    lines.append(solid(_TIE_ROD_L[0] + _TIE_ROD_L[2], rack_center_y, rack.x, rack_center_y))
-    lines.append(solid(rack.right, rack_center_y, _TIE_ROD_R[0], rack_center_y))
-    # 齿条 → 预紧衬套 (短垂直实线)
+    # 齿条 → 左右拉杆（载荷流出）
+    lines.append(load(rack.x, rack_center_y, _TIE_ROD_L[0] + _TIE_ROD_L[2], rack_center_y))
+    lines.append(load(rack.right, rack_center_y, _TIE_ROD_R[0], rack_center_y))
+    # 齿条 → 预紧衬套（装配约束）
     lines.append(solid(344, rack.bottom, 344, _PRELOAD_L[1]))
     lines.append(solid(596, rack.bottom, 596, _PRELOAD_R[1]))
 
+    marker = (
+        '<defs><marker id="load-arrow" markerWidth="7" markerHeight="7" '
+        'refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">'
+        f'<path d="M0,0 L7,3.5 L0,7 z" fill="{_ACCENT}"/></marker></defs>'
+    )
     return (
         f'<svg style="position:absolute;left:0;top:0;width:{_WIDTH}px;height:{_HEIGHT}px;'
         f'pointer-events:none;" xmlns="http://www.w3.org/2000/svg">'
+        + marker
         + "\n".join(lines)
         + "</svg>"
     )
