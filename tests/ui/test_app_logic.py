@@ -412,3 +412,17 @@ def test_hero_uses_status_chip_text_and_primary_recalculate_button():
     assert "status_chip_text(state)" in source
     assert "color=red-8" in source
     assert "unelevated dense color=amber-8" not in source
+
+
+def test_input_column_has_commit_bridge_and_no_duplicate_buttons():
+    """左栏接线提交桥、不再渲染重复的重算/恢复按钮。"""
+    source = inspect.getsource(app_module._render_input_column)
+    assert "form_commit_event" in source
+    assert "get_form_commit_bind_js" in source
+    assert "重新计算" not in source
+    assert "恢复示例" not in source
+
+
+def test_results_stale_styles_defined():
+    """结果过期置灰样式已定义。"""
+    assert "results-stale" in APP_CSS

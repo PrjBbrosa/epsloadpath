@@ -1,5 +1,6 @@
 from epsloadpath.ui.workbench_layout import (
     build_zoom_toolbar_html,
+    get_form_commit_bind_js,
     get_module_tree_bind_js,
     get_workbench_layout_js,
 )
@@ -127,3 +128,22 @@ def test_layout_js_persists_module_tree_group_open_state():
     assert "classList.toggle('collapsed'" in js
     assert "writeTreeGroups(groups)" in js
     assert "writeTreeGroups(next)" in js
+
+
+def test_form_commit_bridge_js_binds_commit_and_stale_feedback():
+    """左栏输入：逐键置灰即时反馈，blur/Enter 派发提交事件。"""
+    js = get_form_commit_bind_js(bridge_element_id=7)
+
+    assert "commitBridgeId = '7'" in js
+    assert "dispatchEvent(new CustomEvent('form_commit_event'" in js
+    assert "focusout" in js
+    assert "event.key !== 'Enter'" in js
+    assert "results-stale" in js
+    assert "输入已修改 · 结果待更新" in js
+    assert "getHtmlElement(Number(bridgeId))" in js
+
+
+def test_layout_js_clears_stale_flag_on_rerender():
+    """每次重渲染后清除结果过期置灰。"""
+    js = get_workbench_layout_js()
+    assert "classList.remove('results-stale')" in js

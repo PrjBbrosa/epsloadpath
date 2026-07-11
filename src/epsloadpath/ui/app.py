@@ -49,6 +49,7 @@ from epsloadpath.ui.watch_panel import WatchPanelState, format_watch_value
 from epsloadpath.ui.workbench_layout import (
     build_zoom_toolbar_html,
     get_dock_unpin_bind_js,
+    get_form_commit_bind_js,
     get_module_tree_bind_js,
     get_workbench_layout_js,
 )
@@ -790,6 +791,13 @@ body {
     min-height: 32px;
   }
 }
+body.results-stale .col-right,
+body.results-stale .workbench-dock,
+body.results-stale .topo-metric-band,
+body.results-stale .module-tree-metric {
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
 """
 
 
@@ -1103,6 +1111,11 @@ def main(*, native: bool = False) -> None:
             )
             render.refresh()
 
+        def on_form_commit() -> None:
+            # 仅在表单真正变脏时重算，避免 Tab 巡航触发无谓 refresh
+            if is_state_dirty(state_holder["state"]):
+                on_recalculate()
+
         @ui.refreshable
         def render() -> None:
             state = state_holder["state"]
@@ -1155,7 +1168,7 @@ def main(*, native: bool = False) -> None:
                         summary,
                         linked_block_ids,
                         on_recalculate,
-                        on_reset,
+                        on_form_commit,
                         on_select_group,
                         on_select_block,
                         _handle_bridge_event,
@@ -1175,7 +1188,7 @@ def render_workbench(
     summary: list[SummaryEntry],
     linked_block_ids: tuple[str, ...],
     on_recalculate: Callable[[], None],
-    on_reset: Callable[[], None],
+    on_form_commit: Callable[[], None],
     on_select_group: Callable[[str], None],
     on_select_block: Callable[[str], None],
     topology_bridge_handler: Callable[[Any], None],
@@ -1184,7 +1197,7 @@ def render_workbench(
 ) -> None:
     """渲染全宽三栏工作台与底部 dock。"""
     with ui.element("div").classes("workbench-cols"):
-        _render_input_column(ui, state, on_recalculate, on_reset, on_select_group, on_select_block)
+        _render_input_column(ui, state, on_recalculate, on_form_commit, on_select_group, on_select_block)
         ui.html('<div class="wb-handle" data-resize="left"><span class="wb-handle-grip"></span></div>')
         _render_topology_column(ui, state, linked_block_ids, topology_bridge_handler)
         ui.html('<div class="wb-handle" data-resize="right"><span class="wb-handle-grip"></span></div>')
@@ -1197,11 +1210,11 @@ def _render_input_column(
     ui: Any,
     state: WorkbenchState,
     on_recalculate: Callable[[], None],
-    on_reset: Callable[[], None],
+    on_form_commit: Callable[[], None],
     on_select_group: Callable[[str], None],
     on_select_block: Callable[[str], None],
 ) -> None:
-    """渲染左栏模块树与选中块输入。"""
+    """渲染左栏模块树与选中块输入；输入提交（blur/Enter）自动重算。"""
     with ui.element("div").classes("workbench-column form-card col-left"):
         values = build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
         ui.html(build_module_tree_html(selected_block_id=state.selection.selected_block_id, block_values=values))
@@ -1210,9 +1223,9 @@ def _render_input_column(
         ui.run_javascript(get_module_tree_bind_js(bridge.id))
         with ui.element("div").classes("selected-input-panel"):
             _render_selected_input_group(ui, state, on_recalculate, on_select_group)
-        with ui.row().classes("w-full gap-2 input-actions"):
-            ui.button("恢复示例", on_click=on_reset).props("outline color=grey-8")
-            ui.button("重新计算", on_click=on_recalculate).props("color=red-8")
+        commit_bridge = ui.element("div").style("display:none")
+        commit_bridge.on("form_commit_event", lambda _event: on_form_commit(), ["detail"])
+        ui.run_javascript(get_form_commit_bind_js(commit_bridge.id))
 
 
 def _render_topology_column(

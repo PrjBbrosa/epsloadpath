@@ -67,10 +67,53 @@ def get_dock_unpin_bind_js(bridge_element_id: int) -> str:
 """
 
 
+def get_form_commit_bind_js(bridge_element_id: int) -> str:
+    """返回左栏输入提交（blur/Enter）与脏状态即时反馈的桥接脚本。
+
+    逐键只做纯 JS 置灰（避免服务端 refresh 摧毁输入焦点），
+    提交事件才回到服务端触发重算。
+    """
+    return f"""
+(function() {{
+  var panel = document.querySelector('.selected-input-panel');
+  if (!panel) return;
+  panel.dataset.commitBridgeId = '{bridge_element_id}';
+  if (document.body.dataset.epsFormCommitBound === '1') return;
+  document.body.dataset.epsFormCommitBound = '1';
+  function inPanel(target) {{
+    return Boolean(target && target.closest && target.closest('.selected-input-panel'));
+  }}
+  function emitCommit(target) {{
+    var owner = target.closest('.selected-input-panel');
+    var bridgeId = owner && owner.dataset.commitBridgeId;
+    var bridge = bridgeId ? getHtmlElement(Number(bridgeId)) : null;
+    if (!bridge) {{ console.warn('form commit bridge not found'); return; }}
+    bridge.dispatchEvent(new CustomEvent('form_commit_event', {{ detail: {{}}, bubbles: true }}));
+  }}
+  document.addEventListener('input', function(event) {{
+    if (!inPanel(event.target)) return;
+    document.body.classList.add('results-stale');
+    document.querySelectorAll('.status-chip').forEach(function(el) {{
+      el.textContent = '输入已修改 · 结果待更新';
+    }});
+  }});
+  document.addEventListener('focusout', function(event) {{
+    if (!inPanel(event.target)) return;
+    emitCommit(event.target);
+  }});
+  document.addEventListener('keydown', function(event) {{
+    if (event.key !== 'Enter' || !inPanel(event.target)) return;
+    emitCommit(event.target);
+  }});
+}})();
+"""
+
+
 def get_workbench_layout_js() -> str:
     """返回工作台客户端布局脚本。"""
     return """
 (function() {
+  document.body.classList.remove('results-stale');
   var storage = window.localStorage;
   var root = document.querySelector('.stage1-shell');
   var cols = document.querySelector('.workbench-cols');
