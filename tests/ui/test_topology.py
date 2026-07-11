@@ -286,3 +286,12 @@ def test_topology_canvas_renders_legend():
     assert "FIX 定位端" in html
     assert "FLT 浮动端" in html
     assert "校核警告" in html
+
+
+def test_warning_badges_rendered_for_flagged_blocks():
+    """有校核警告的块在画布上渲染黄色徽章；图例中的示例不计入。"""
+    html = render_topology_html({}, warning_flags={"worm_mesh": True, "rack": True})
+    assert html.count('data-warning="1"') == 2
+
+    plain = render_topology_html({})
+    assert 'data-warning="1"' not in plain

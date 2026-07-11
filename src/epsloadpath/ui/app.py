@@ -36,6 +36,7 @@ from epsloadpath.ui.topology_interaction import (
     TopologySelectionState,
     _build_block_input_info_from_graph,
     build_bearing_fix_flags,
+    build_block_warning_flags,
     build_dual_detail_model,
     build_dual_pinion_block_results,
     build_dual_pinion_input,
@@ -1237,6 +1238,11 @@ def _render_topology_column(
     """渲染三栏中间拓扑列。"""
     with ui.element("div").classes("workbench-column topology-container col-mid"):
         values = build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
+        warning_flags = (
+            build_block_warning_flags(state.dual_input_data, state.dual_result)
+            if state.dual_result is not None
+            else {}
+        )
         ui.html(build_zoom_toolbar_html())
         with ui.element("div").classes("topology-scroll-area"):
             with ui.element("div").classes("topology-scale-frame"):
@@ -1247,6 +1253,7 @@ def _render_topology_column(
                             selected_block_id=state.selection.selected_block_id,
                             linked_block_ids=linked_block_ids,
                             bearing_fix_flags=build_bearing_fix_flags(state.dual_input_data),
+                            warning_flags=warning_flags,
                         )
                     )
                     selected = state.selection.selected_block_id

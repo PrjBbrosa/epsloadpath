@@ -322,6 +322,19 @@ def build_bearing_fix_flags(input_data: DualPinionInput) -> dict[str, bool]:
     return flags
 
 
+def build_block_warning_flags(
+    input_data: DualPinionInput,
+    result: DualPinionResult | dict[str, BlockResult],
+) -> dict[str, bool]:
+    """返回各计算 block 是否存在校核警告，用于画布徽章。"""
+    block_results = build_dual_pinion_block_results(input_data, result)
+    flags: dict[str, bool] = {}
+    for block_id, block_result in block_results.items():
+        checks = block_result.outputs.get("checks")
+        flags[block_id] = bool(isinstance(checks, dict) and checks.get("warnings"))
+    return flags
+
+
 def _build_dual_reaction_detail_model(
     block_id: str,
     input_data: DualPinionInput,

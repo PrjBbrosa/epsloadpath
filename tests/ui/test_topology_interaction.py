@@ -245,3 +245,19 @@ def test_detail_input_load_indices_are_port_local(minimal_dual_pinion_input):
     assert "loads[1].force_u_N" in detail.content.input_html
     assert "loads[2].force_u_N" not in detail.content.input_html
     assert "loads[8].force_u_N" not in detail.content.input_html
+
+
+def test_block_warning_flags_reflect_checks(minimal_dual_pinion_input):
+    """警告旗标从各 block 的 checks.warnings 推导。"""
+    from epsloadpath.core.block import BlockResult
+    from epsloadpath.ui.topology_interaction import build_block_warning_flags
+
+    results = {
+        "worm_mesh": BlockResult(outputs={"checks": {"warnings": ["接近自锁边界"]}}),
+        "rack": BlockResult(outputs={"checks": {"warnings": []}}),
+        "motor": BlockResult(outputs={}),
+    }
+
+    flags = build_block_warning_flags(minimal_dual_pinion_input, results)
+
+    assert flags == {"worm_mesh": True, "rack": False, "motor": False}

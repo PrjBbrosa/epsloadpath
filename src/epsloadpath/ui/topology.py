@@ -89,6 +89,7 @@ def _render_card(
     vertical: bool = False,
     selected: bool = False,
     linked: bool = False,
+    warning: bool = False,
 ) -> str:
     """生成拓扑矩形卡片。
 
@@ -162,6 +163,12 @@ def _render_card(
             )
         parts.append("</div>")
 
+    if warning:
+        parts.append(
+            '<div data-warning="1" style="position:absolute;top:4px;right:4px;width:15px;height:15px;'
+            'border-radius:50%;background:#d4a843;color:#fff;font-size:10px;font-weight:700;'
+            'display:flex;align-items:center;justify-content:center;">!</div>'
+        )
     parts.append("</div>")
     return "\n".join(parts)
 
@@ -217,6 +224,7 @@ def _render_mesh(
     block_id: str | None = None,
     selected: bool = False,
     linked: bool = False,
+    warning: bool = False,
 ) -> str:
     """生成独立的啮合组件。"""
     attrs = [f'data-node="{node_id}"']
@@ -227,6 +235,13 @@ def _render_mesh(
         if linked:
             attrs.append('data-linked="1"')
     cursor = "pointer" if block_id is not None else "default"
+    badge = (
+        '<div data-warning="1" style="position:absolute;top:-7px;right:-4px;width:15px;height:15px;'
+        'border-radius:50%;background:#d4a843;color:#fff;font-size:10px;font-weight:700;'
+        'display:flex;align-items:center;justify-content:center;">!</div>'
+        if warning
+        else ""
+    )
     return (
         f'<div {" ".join(attrs)} '
         f'style="position:absolute;left:{x}px;top:{y}px;width:{w}px;height:34px;'
@@ -236,6 +251,7 @@ def _render_mesh(
         f'<div style="font-size:11px;font-weight:700;color:{_ACCENT};'
         f'letter-spacing:1.5px;margin:3px 0;text-align:center;">{label}</div>'
         f'<div style="width:100%;height:0;border-top:1px solid {_ACCENT};"></div>'
+        f"{badge}"
         f"</div>"
     )
 
@@ -484,9 +500,11 @@ def render_topology_html(
     selected_block_id: str | None = None,
     linked_block_ids: tuple[str, ...] = (),
     bearing_fix_flags: dict[str, bool] | None = None,
+    warning_flags: dict[str, bool] | None = None,
 ) -> str:
     """生成双小齿轮 EPS 风格的拓扑图 HTML。"""
     linked_ids = set(linked_block_ids)
+    flags = warning_flags or {}
     fix_flags = bearing_fix_flags or {
         "input_brg_upper": True,
         "input_brg_lower": False,
@@ -526,6 +544,7 @@ def render_topology_html(
             block_id="driver_input",
             selected=is_selected("driver_input"),
             linked=is_linked("driver_input"),
+            warning=flags.get("driver_input", False),
         )
     )
     parts.append(
@@ -554,6 +573,7 @@ def render_topology_html(
             vertical=True,
             selected=is_selected("input_pinion_shaft"),
             linked=is_linked("input_pinion_shaft"),
+            warning=flags.get("input_pinion_shaft", False),
         )
     )
     parts.append(
@@ -562,6 +582,7 @@ def render_topology_html(
             block_id="input_pinion_mesh",
             selected=is_selected("input_pinion_mesh"),
             linked=is_linked("input_pinion_mesh"),
+            warning=flags.get("input_pinion_mesh", False),
         )
     )
 
@@ -572,6 +593,7 @@ def render_topology_html(
             block_id="motor",
             selected=is_selected("motor"),
             linked=is_linked("motor"),
+            warning=flags.get("motor", False),
         )
     )
     parts.append(
@@ -599,6 +621,7 @@ def render_topology_html(
             values=block_values.get("worm_shaft"),
             selected=is_selected("worm_shaft"),
             linked=is_linked("worm_shaft"),
+            warning=flags.get("worm_shaft", False),
         )
     )
     parts.append(
@@ -607,6 +630,7 @@ def render_topology_html(
             block_id="worm_mesh",
             selected=is_selected("worm_mesh"),
             linked=is_linked("worm_mesh"),
+            warning=flags.get("worm_mesh", False),
         )
     )
     parts.append(
@@ -617,6 +641,7 @@ def render_topology_html(
             vertical=True,
             selected=is_selected("wheel_shaft"),
             linked=is_linked("wheel_shaft"),
+            warning=flags.get("wheel_shaft", False),
         )
     )
     parts.append(
@@ -643,6 +668,7 @@ def render_topology_html(
             block_id="assist_pinion_mesh",
             selected=is_selected("assist_pinion_mesh"),
             linked=is_linked("assist_pinion_mesh"),
+            warning=flags.get("assist_pinion_mesh", False),
         )
     )
 
@@ -655,6 +681,7 @@ def render_topology_html(
             values=block_values.get("rack"),
             selected=is_selected("rack"),
             linked=is_linked("rack"),
+            warning=flags.get("rack", False),
         )
     )
     parts.append(_render_card("right_tie_rod", "右拉杆", "", *_TIE_ROD_R))
