@@ -378,3 +378,37 @@ def test_watch_export_disabled_when_empty():
     empty.add_item(WatchItem("motor", "output_torque_Nm", None, "motor.output_torque_Nm"))
 
     assert _watch_export_disabled(empty) is False
+
+
+def test_is_state_dirty_tracks_form_edits_and_recalculation():
+    """脏状态由表单值与最近成功求解快照的比较推导。"""
+    state = build_initial_state()
+    assert app_module.is_state_dirty(state) is False
+
+    state.form_data["worm_mesh"]["torque_input_Nm"] = 12.5
+    assert app_module.is_state_dirty(state) is True
+
+    recalculated = recalculate_from_form_data(state.form_data, state)
+    assert app_module.is_state_dirty(recalculated) is False
+
+
+def test_status_chip_text_prioritizes_error_then_dirty_then_status():
+    """chip 文案优先级：错误 > 脏状态 > 求解状态。"""
+    state = build_initial_state()
+    assert app_module.status_chip_text(state) == "示例参数"
+
+    state.form_data["worm_mesh"]["torque_input_Nm"] = 12.5
+    assert app_module.status_chip_text(state) == "输入已修改 · 结果待更新"
+
+    state.form_data["worm_mesh"]["torque_input_Nm"] = None
+    failed = recalculate_from_form_data(state.form_data, state)
+    assert failed.error_message is not None
+    assert app_module.status_chip_text(failed) == "校验失败"
+
+
+def test_hero_uses_status_chip_text_and_primary_recalculate_button():
+    """顶栏使用 chip 文案函数；重新计算为主按钮（红），恢复示例为次按钮。"""
+    source = inspect.getsource(app_module._render_hero)
+    assert "status_chip_text(state)" in source
+    assert "color=red-8" in source
+    assert "unelevated dense color=amber-8" not in source

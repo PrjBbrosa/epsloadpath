@@ -806,6 +806,7 @@ class WorkbenchState:
     status_text: str
     selection: TopologySelectionState = field(default_factory=TopologySelectionState)
     watch_state: WatchPanelState = field(default_factory=WatchPanelState)
+    solved_form_snapshot: dict[str, Any] | None = None
 
 
 def build_initial_state() -> WorkbenchState:
@@ -870,6 +871,22 @@ def reset_to_default_state(previous_state: WorkbenchState | None = None) -> Work
         previous_state=previous_state,
         clear_selection=True,
     )
+
+
+def is_state_dirty(state: WorkbenchState) -> bool:
+    """当前表单值是否已偏离最近一次成功求解的输入快照。"""
+    if state.solved_form_snapshot is None:
+        return False
+    return state.form_data != state.solved_form_snapshot
+
+
+def status_chip_text(state: WorkbenchState) -> str:
+    """状态 chip 文案：错误优先，其次脏状态，最后沿用求解状态。"""
+    if state.error_message:
+        return state.status_text
+    if is_state_dirty(state):
+        return "输入已修改 · 结果待更新"
+    return state.status_text
 
 
 def parse_topology_event_args(args: Any) -> tuple[str, str]:
@@ -972,19 +989,21 @@ def _build_computed_state(
     else:
         selection = previous_state.selection
     watch_state.refresh(build_dual_pinion_block_results(dual_input_data, dual_result))
+    form_data = {
+        **_serialize_input(input_data),
+        "dual_extras": extras.model_dump(mode="json"),
+    }
     return WorkbenchState(
         input_data=input_data,
         extras=extras,
         dual_input_data=dual_input_data,
-        form_data={
-            **_serialize_input(input_data),
-            "dual_extras": extras.model_dump(mode="json"),
-        },
+        form_data=form_data,
         dual_result=dual_result,
         error_message=None,
         status_text=status_text,
         selection=selection,
         watch_state=watch_state,
+        solved_form_snapshot=deepcopy(form_data),
     )
 
 
@@ -1005,6 +1024,7 @@ def _preserve_last_success_state(
         status_text=status_text,
         selection=previous_state.selection,
         watch_state=_clone_watch_state(previous_state.watch_state),
+        solved_form_snapshot=previous_state.solved_form_snapshot,
     )
 
 
@@ -1618,9 +1638,9 @@ def _render_hero(ui: Any, state: WorkbenchState, on_reset: Any, on_recalculate: 
     with ui.element("div").classes("hero-bar"):
         ui.html('<div class="hero-bar-title">EPS Stage1 工作台</div>')
         with ui.element("div").classes("hero-bar-status-row"):
-            ui.html(f'<div class="status-chip">{state.status_text}</div>')
-            ui.button("恢复示例参数", on_click=on_reset).props("unelevated dense color=amber-8 size=sm")
-            ui.button("重新计算", on_click=on_recalculate).props("outline dense color=grey-8 size=sm")
+            ui.html(f'<div class="status-chip">{escape(status_chip_text(state))}</div>')
+            ui.button("恢复示例参数", on_click=on_reset).props("outline dense color=grey-8 size=sm")
+            ui.button("重新计算", on_click=on_recalculate).props("unelevated dense color=red-8 size=sm")
 
 def _render_form_panel(
     ui: Any,
