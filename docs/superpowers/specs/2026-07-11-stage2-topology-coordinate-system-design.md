@@ -97,7 +97,7 @@ class TopologyScene:
 - **zoom-to-cursor**:`t' = p − (k'/k)(p − t)`(p 为光标在容器内坐标),绑定 Ctrl/⌘+滚轮;工具条 +/− 以视口中心为焦点走同一公式;
 - **fit**:由 world 包围盒(960×800)与容器可视尺寸解析求 k 与居中 t;绑定 `F` 键与双击空白;顺带解决批次1 遗留 #3(画布偏小);
 - **pan**:pointer 拖拽直接改 `tx/ty`(替代 scrollLeft hack);
-- 兼容口径:`topologyUserPanned` 的 sessionStorage 语义、「重置/居中」按钮、缩放百分比显示(100%=fit)全部接到矩阵,与批次1 行为一致;用户缩放持久化键 `eps.wb.topologyUserScale`(localStorage)语义保留;
+- 兼容口径:`topologyUserPanned` 的 sessionStorage 语义、「重置/居中」按钮、缩放百分比显示(100%=fit)全部接到矩阵,与批次1 行为一致;旧的 `eps.wb.topologyUserScale`(localStorage)随 CSS 变量链一并删除——矩阵态挂 `window.__epsViewport`,刷新内保留、重开标签回 fit(跨会话缩放持久化价值存疑,不再保留);
 - k 钳制 `[0.35, 3.0]`(上限从 1.5 放宽:真矩阵下放大无布局副作用);
 - 暴露 `window.__epsCenterOnNode(nodeId)`(平移使指定节点居中)——批次3 命令面板与探针依赖此 API。
 
@@ -105,16 +105,24 @@ class TopologyScene:
 
 1. 每根轴卡片旁沿轴线方向渲染小型 `x→` 轴向指示(SVG,世界坐标,随视口变换);竖直轴(输入小齿轮轴/助力小齿轮轴)箭头朝下,水平轴(蜗杆轴)朝右,与各轴 `position_x_mm` 增长方向一致;
 2. 详情面板 Fx/Fy/Fz 标签加 tooltip:「x=轴向 / y=切向 / z=径向(该轴局部系)」;
-3. block meta 增加 `frame_note` 字段(局部系定义与符号约定),详情「输出结果」tab 顶部显示;
+3. UI 层新增 `FRAME_NOTES: dict[str, str]` 映射(`topology_interaction.py`,按 block_id 给出局部系定义与符号约定),`DetailModel` 增加可选 `frame_note` 字段,详情「输出结果」tab 顶部显示——核心 `BlockMeta` 不动(计划期决策:避免触碰 `core/`);
 4. 新文档 `docs/formulas/shaft-local-frames.md`:固化约定,与 `worm_gear_forces.md:117` 同源交叉引用,含各轴正方向图示(ASCII/SVG)与蜗杆-蜗轮 90° 坐标旋转关系。
 
 ### 4.5 SVG 导出器 `src/epsloadpath/ui/topology_svg_export.py`(新)
 
 `export_topology_svg(scene, values, warning_flags) -> str`:由同一 scene 生成自包含纯 SVG(rect+text+line,无 HTML/foreignObject/交互),用于报告与分享。字体退化为 sans-serif 通用族;不要求与画布像素级一致,要求拓扑结构、数值、边语义完整。UI 入口:dock「导出」tab 增加「导出拓扑 SVG」按钮(`ui.download`)。
 
-### 4.6 轴承 warnings 上抛(批次1 遗留 #1)
+### 4.6 轴承校核推导与 warnings 上抛(批次1 遗留 #1)
 
-`build_block_warning_flags` 扩展:轴承支承的 `checks.warnings`(静安全 S0 不足/超转速/轴向超范围,来自 `modules/bearing.py`)上抛到**承载轴**的徽章旗标;详情面板中轴的「校核报警」tab 同步列出来源轴承的警告文本(标注 `BRG·L/R` 来源)。轴承节点本身仍不挂徽章(保持批次1 语义:reaction 节点)。
+**事实修正**(计划期核实):双小齿轮 graph 中没有 bearing block,轴承反力只是轴输出端口;`BearingSpec` 仅有 `name + position_x_mm`,无轴承型号——即当前结果集中不存在可上抛的轴承 warnings。据此本项的完整路径:
+
+1. `schemas/inputs.py` 的 `BearingSpec` 增加**可选**字段 `designation: str | None = None`(增量、向后兼容,schemas 不在禁改清单;`modules/`、`assemblies/`、`core/` 仍零改动);
+2. 示例参数为蜗杆轴与助力轴轴承填入参数库已有型号(`6205`),输入小齿轮轴轴承留空(演示可选性);
+3. UI 映射层(`topology_interaction.py`)新增 `build_bearing_check_results(input_data, result) -> dict[str, BlockResult]`:对每个**有型号**的轴承,取对应轴 reaction 调用核心 `BearingBlock.calculate(reaction, config={"designation": ...})`——计算仍在 `modules/bearing.py`,UI 层只做接线,符合「ui 层不含计算逻辑」;
+4. `build_block_warning_flags` 扩展:轴承检查的 `checks.warnings`(静安全 S0 不足/超速/轴向超范围)按 `BEARING_WATCH_MAP` 上抛到**承载轴**的徽章旗标;轴承节点本身仍不挂徽章(保持批次1 reaction 语义);
+5. 轴承详情面板(`build_bearing_detail_model`)增列 S0 / L10h 与警告文本(标注 `BRG·L/R` 来源);轴的「校核报警」tab 列出来源轴承警告。
+
+冒烟可真实触发:抬高驾驶员扭矩使轴反力超出 6205 静承载(C0≈7.8 kN)→ S0<1 → 承载轴出现黄色徽章。
 
 ## 5. 错误处理与边界
 
