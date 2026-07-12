@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from epsloadpath.ui.topology_model import NodeSpec, get_dual_pinion_scene
+
 # ---------------------------------------------------------------------------
 # 布局常量
 # ---------------------------------------------------------------------------
@@ -291,18 +293,26 @@ _PRELOAD_R   = (548, 734, 96, 38)
 
 
 def get_topology_layout_rects() -> dict[str, TopologyRect]:
-    """返回关键拓扑节点的固定布局边界，供测试约束安全间距。"""
+    """返回关键拓扑节点的固定布局边界，由场景模型推导。"""
+    nodes: dict[str, NodeSpec] = {
+        node.id: node for node in get_dual_pinion_scene().nodes
+    }
+
+    def rect(node_id: str) -> TopologyRect:
+        node = nodes[node_id]
+        return TopologyRect(
+            int(node.x), int(node.y), int(node.width), int(node.height)
+        )
+
     return {
-        "driver_input": TopologyRect(*_DRIVER_INPUT),
-        "input_pinion_shaft": TopologyRect(*_INPUT_SHAFT),
-        "input_rack_mesh": TopologyRect(_INPUT_MESH[0], _INPUT_MESH[1], _INPUT_MESH[2], 34),
-        "worm_shaft": TopologyRect(*_WORM_SHAFT),
-        "worm_mesh": TopologyRect(_WORM_MESH[0], _WORM_MESH[1], _WORM_MESH[2], 34),
-        "wheel_shaft": TopologyRect(*_WHEEL_SHAFT),
-        "assist_pinion_mesh": TopologyRect(
-            _HELICAL_MESH[0], _HELICAL_MESH[1], _HELICAL_MESH[2], 34
-        ),
-        "rack": TopologyRect(*_RACK),
+        "driver_input": rect("driver_input"),
+        "input_pinion_shaft": rect("input_pinion_shaft"),
+        "input_rack_mesh": rect("input_rack_mesh"),
+        "worm_shaft": rect("worm_shaft"),
+        "worm_mesh": rect("worm_mesh"),
+        "wheel_shaft": rect("wheel_shaft"),
+        "assist_pinion_mesh": rect("assist_pinion_mesh"),
+        "rack": rect("rack"),
     }
 
 
@@ -510,6 +520,9 @@ def render_topology_html(
     """生成双小齿轮 EPS 风格的拓扑图 HTML。"""
     linked_ids = set(linked_block_ids)
     flags = warning_flags or {}
+    nodes: dict[str, NodeSpec] = {
+        node.id: node for node in get_dual_pinion_scene().nodes
+    }
     fix_flags = bearing_fix_flags or {
         "input_brg_upper": True,
         "input_brg_lower": False,
@@ -524,6 +537,18 @@ def render_topology_html(
 
     def is_linked(block_id: str | None) -> bool:
         return block_id is not None and block_id in linked_ids and block_id != selected_block_id
+
+    def card_args(node_id: str) -> tuple[int, int, int, int]:
+        node = nodes[node_id]
+        return int(node.x), int(node.y), int(node.width), int(node.height)
+
+    def bearing_args(node_id: str) -> tuple[int, int]:
+        node = nodes[node_id]
+        return int(node.x), int(node.y)
+
+    def mesh_args(node_id: str) -> tuple[int, int, int]:
+        node = nodes[node_id]
+        return int(node.x), int(node.y), int(node.width)
 
     parts: list[str] = [
         f'<div class="topology-canvas" style="position:relative;width:{_WIDTH}px;height:{_HEIGHT}px;'
@@ -546,7 +571,7 @@ def render_topology_html(
     # ── 左侧输入路径：驾驶员输入 → 输入小齿轮轴 → 啮合，均为真实可交互 block ──
     parts.append(
         _render_card(
-            "driver_input", "驾驶员输入", "DRIVER", *_DRIVER_INPUT,
+            "driver_input", "驾驶员输入", "DRIVER", *card_args("driver_input"),
             block_id="driver_input",
             selected=is_selected("driver_input"),
             linked=is_linked("driver_input"),
@@ -555,7 +580,7 @@ def render_topology_html(
     )
     parts.append(
         _render_bearing(
-            "input_brg_upper", "BRG·U", *_INPUT_BRG_U,
+            "input_brg_upper", "BRG·U", *bearing_args("input_brg_upper"),
             fix=fix_flags.get("input_brg_upper", True),
             block_id="input_brg_upper",
             selected=is_selected("input_brg_upper"),
@@ -564,7 +589,7 @@ def render_topology_html(
     )
     parts.append(
         _render_bearing(
-            "input_brg_lower", "BRG·L", *_INPUT_BRG_L,
+            "input_brg_lower", "BRG·L", *bearing_args("input_brg_lower"),
             fix=fix_flags.get("input_brg_lower", False),
             block_id="input_brg_lower",
             selected=is_selected("input_brg_lower"),
@@ -573,7 +598,7 @@ def render_topology_html(
     )
     parts.append(
         _render_card(
-            "input_pinion_shaft", "输入小齿轮轴", "", *_INPUT_SHAFT,
+            "input_pinion_shaft", "输入小齿轮轴", "", *card_args("input_pinion_shaft"),
             block_id="input_pinion_shaft",
             values=block_values.get("input_pinion_shaft"),
             vertical=True,
@@ -584,7 +609,7 @@ def render_topology_html(
     )
     parts.append(
         _render_mesh(
-            "input_rack_mesh", "齿轮齿条啮合", *_INPUT_MESH,
+            "input_rack_mesh", "齿轮齿条啮合", *mesh_args("input_rack_mesh"),
             block_id="input_pinion_mesh",
             selected=is_selected("input_pinion_mesh"),
             linked=is_linked("input_pinion_mesh"),
@@ -595,7 +620,7 @@ def render_topology_html(
     # ── 右侧助力路径：沿用现有 Stage1 block id ──
     parts.append(
         _render_card(
-            "motor", "电机", "MOTOR", *_MOTOR,
+            "motor", "电机", "MOTOR", *card_args("motor"),
             block_id="motor",
             selected=is_selected("motor"),
             linked=is_linked("motor"),
@@ -604,7 +629,7 @@ def render_topology_html(
     )
     parts.append(
         _render_bearing(
-            "brg_worm_L", "BRG·L", *_BRG_WORM_L,
+            "brg_worm_L", "BRG·L", *bearing_args("brg_worm_L"),
             fix=fix_flags.get("brg_worm_L", True),
             block_id="brg_worm_L",
             selected=is_selected("brg_worm_L"),
@@ -613,7 +638,7 @@ def render_topology_html(
     )
     parts.append(
         _render_bearing(
-            "brg_worm_R", "BRG·R", *_BRG_WORM_R,
+            "brg_worm_R", "BRG·R", *bearing_args("brg_worm_R"),
             fix=fix_flags.get("brg_worm_R", False),
             block_id="brg_worm_R",
             selected=is_selected("brg_worm_R"),
@@ -622,7 +647,7 @@ def render_topology_html(
     )
     parts.append(
         _render_card(
-            "worm_shaft", "蜗杆轴", "WORM SHAFT", *_WORM_SHAFT,
+            "worm_shaft", "蜗杆轴", "WORM SHAFT", *card_args("worm_shaft"),
             block_id="worm_shaft",
             values=block_values.get("worm_shaft"),
             selected=is_selected("worm_shaft"),
@@ -632,7 +657,7 @@ def render_topology_html(
     )
     parts.append(
         _render_mesh(
-            "worm_mesh", "蜗杆蜗轮副", *_WORM_MESH,
+            "worm_mesh", "蜗杆蜗轮副", *mesh_args("worm_mesh"),
             block_id="worm_mesh",
             selected=is_selected("worm_mesh"),
             linked=is_linked("worm_mesh"),
@@ -641,7 +666,7 @@ def render_topology_html(
     )
     parts.append(
         _render_card(
-            "wheel_shaft", "助力小齿轮轴", "", *_WHEEL_SHAFT,
+            "wheel_shaft", "助力小齿轮轴", "", *card_args("wheel_shaft"),
             block_id="wheel_shaft",
             values=block_values.get("wheel_shaft"),
             vertical=True,
@@ -652,7 +677,7 @@ def render_topology_html(
     )
     parts.append(
         _render_bearing(
-            "brg_wheel_L", "BRG·L", *_BRG_WHEEL_L,
+            "brg_wheel_L", "BRG·L", *bearing_args("brg_wheel_L"),
             fix=fix_flags.get("brg_wheel_L", True),
             block_id="brg_wheel_L",
             selected=is_selected("brg_wheel_L"),
@@ -661,7 +686,7 @@ def render_topology_html(
     )
     parts.append(
         _render_bearing(
-            "brg_wheel_R", "BRG·R", *_BRG_WHEEL_R,
+            "brg_wheel_R", "BRG·R", *bearing_args("brg_wheel_R"),
             fix=fix_flags.get("brg_wheel_R", False),
             block_id="brg_wheel_R",
             selected=is_selected("brg_wheel_R"),
@@ -670,7 +695,7 @@ def render_topology_html(
     )
     parts.append(
         _render_mesh(
-            "assist_pinion_mesh", "齿轮齿条啮合", *_HELICAL_MESH,
+            "assist_pinion_mesh", "齿轮齿条啮合", *mesh_args("assist_pinion_mesh"),
             block_id="assist_pinion_mesh",
             selected=is_selected("assist_pinion_mesh"),
             linked=is_linked("assist_pinion_mesh"),
@@ -679,10 +704,10 @@ def render_topology_html(
     )
 
     # ── 底部输出结构 ──
-    parts.append(_render_card("left_tie_rod", "左拉杆", "", *_TIE_ROD_L))
+    parts.append(_render_card("left_tie_rod", "左拉杆", "", *card_args("left_tie_rod")))
     parts.append(
         _render_card(
-            "rack", "齿条", "RACK", *_RACK,
+            "rack", "齿条", "RACK", *card_args("rack"),
             block_id="rack",
             values=block_values.get("rack"),
             selected=is_selected("rack"),
@@ -690,9 +715,9 @@ def render_topology_html(
             warning=flags.get("rack", False),
         )
     )
-    parts.append(_render_card("right_tie_rod", "右拉杆", "", *_TIE_ROD_R))
-    parts.append(_render_card("rack_preload_left", "预紧衬套", "", *_PRELOAD_L))
-    parts.append(_render_card("rack_preload_right", "预紧衬套", "", *_PRELOAD_R))
+    parts.append(_render_card("right_tie_rod", "右拉杆", "", *card_args("right_tie_rod")))
+    parts.append(_render_card("rack_preload_left", "预紧衬套", "", *card_args("rack_preload_left")))
+    parts.append(_render_card("rack_preload_right", "预紧衬套", "", *card_args("rack_preload_right")))
 
     parts.append("</div>")
     return "\n".join(parts)
