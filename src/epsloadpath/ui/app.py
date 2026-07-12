@@ -2080,7 +2080,12 @@ def _render_dock(
                         if state.dual_result is not None
                         else {}
                     )
-                    svg = export_topology_svg(get_dual_pinion_scene(), values, flags)
+                    svg = export_topology_svg(
+                        get_dual_pinion_scene(),
+                        values,
+                        flags,
+                        build_bearing_fix_flags(state.dual_input_data),
+                    )
                     ui.download(svg.encode("utf-8"), "eps-topology.svg")
                     status.set_text("已生成 eps-topology.svg。")
 
