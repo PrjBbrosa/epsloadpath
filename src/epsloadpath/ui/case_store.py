@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from epsloadpath.ui.topology import _format_value
+from epsloadpath.ui.topology import format_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,4 +39,4 @@ def format_compare_value(a: float, b: float) -> str:
         delta = "—"
     else:
         delta = f"{(b - a) / abs(a) * 100.0:+.1f}%"
-    return f"{_format_value(a)} → {_format_value(b)} ({delta})"
+    return f"{format_value(a)} → {format_value(b)} ({delta})"

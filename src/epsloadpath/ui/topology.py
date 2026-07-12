@@ -62,11 +62,19 @@ class TopologyRect:
         return self.x + self.width
 
 
-def _format_value(v: float) -> str:
-    """格式化数值：与右栏一致使用千分位，|v|≥100 保留 1 位小数，其余 2 位。"""
+def format_value(v: float) -> str:
+    """格式化拓扑与报告中的数值：与右栏一致使用千分位，|v|≥100 保留 1 位小数，其余 2 位。
+
+    这是公开别名，供 case_store、纯 SVG 导出等跨模块复用；
+    模块内部继续沿用私有名 ``_format_value``，无需改动大量既有引用。
+    """
     if abs(v) >= 100:
         return f"{v:,.1f}"
     return f"{v:,.2f}"
+
+
+# 模块内部保留私有名，指向同一实现，避免大面积替换内部调用点。
+_format_value = format_value
 
 
 def _rects_overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:

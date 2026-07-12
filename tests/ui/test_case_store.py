@@ -1,6 +1,23 @@
 """工况快照与对比格式化测试。"""
 
+import inspect
+
+import epsloadpath.ui.case_store as case_store_module
 from epsloadpath.ui.case_store import CompareState, delete_case, format_compare_value, save_case
+from epsloadpath.ui.topology import format_value
+
+
+def test_public_format_value_alias_matches_private():
+    """公开别名 format_value 与内部私有名指向同一实现。"""
+    from epsloadpath.ui.topology import _format_value
+
+    assert format_value is _format_value
+    assert format_value(2985.6) == "2,985.6"
+
+
+def test_cross_module_consumers_import_public_format_value():
+    """跨模块消费者引用公开名，而非私有 _format_value。"""
+    assert "_format_value" not in inspect.getsource(case_store_module)
 
 
 def test_compare_state_is_frozen():
