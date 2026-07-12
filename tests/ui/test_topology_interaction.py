@@ -286,6 +286,22 @@ def test_bearing_warnings_roll_up_to_carrier_shaft_badge(minimal_dual_pinion_inp
     assert flags.get("brg_worm_L") is not True
 
 
+def test_bearing_warnings_surface_in_carrier_detail_checks(minimal_dual_pinion_input):
+    """上抛到轴徽章的轴承 warning 也必须出现在轴详情校核报警中。"""
+    data = minimal_dual_pinion_input.model_copy(deep=True)
+    data.worm_support.left_bearing.designation = "6205"
+    data.motor_torque_Nm = 200.0
+    result = build_dual_pinion_result(data)
+
+    detail = build_dual_detail_model("worm_shaft", data, result)
+
+    assert detail is not None
+    assert any(
+        warning.startswith("BRG·L:") and "静安全 S0=" in warning
+        for warning in detail.check_warnings
+    )
+
+
 def test_detail_input_load_indices_are_port_local(minimal_dual_pinion_input):
     result = build_dual_pinion_result(minimal_dual_pinion_input)
 

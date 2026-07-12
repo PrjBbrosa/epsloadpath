@@ -113,6 +113,26 @@ def test_viewport_binds_fit_key_with_input_bypass():
     assert "INPUT" in js and "TEXTAREA" in js and "SELECT" in js
 
 
+def test_viewport_restores_explicit_node_center_intent_after_refresh():
+    """命令面板的定位请求不依赖伪造 panned 标记，下一次 refresh 要重放。"""
+    js = get_viewport_matrix_js()
+
+    assert "state.centerNodeId = nodeId" in js
+    assert "if (state.centerNodeId) { centerNode(state.centerNodeId); return; }" in js
+    assert "state.centerNodeId = null" in js
+
+
+def test_viewport_resize_preserves_world_center_when_user_moved_view():
+    """非 fit 视图 resize 时，以旧 viewport 的世界中心反解新 tx/ty。"""
+    js = get_viewport_matrix_js()
+
+    assert "state.viewportWidth = area.clientWidth" in js
+    assert "state.viewportHeight = area.clientHeight" in js
+    assert "worldCenterFromViewport(state.viewportWidth, state.viewportHeight)" in js
+    assert "state.tx = area.clientWidth / 2 - center.x * state.k" in js
+    assert "state.ty = area.clientHeight / 2 - center.y * state.k" in js
+
+
 def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
     js = get_module_tree_bind_js(bridge_element_id=77)
 

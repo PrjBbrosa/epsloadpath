@@ -5,7 +5,7 @@
 
 ## Summary
 
-已完成 TopologyScene 世界坐标迁移、矩阵视口、SVG 导出、轴局部坐标系和轴承校核 warnings 上抛；全量测试 305 通过，并完成真实 NiceGUI 浏览器冒烟。
+已完成 TopologyScene 世界坐标迁移、矩阵视口、SVG 导出、轴局部坐标系和轴承校核 warnings 上抛；复审后补齐轴详情 warning、跨 refresh 定位 intent 与 resize 世界中心保持，全量测试 308 通过。
 
 ## Scope
 
@@ -15,6 +15,9 @@
 - 新增 `ui/topology_svg_export.py` 和导出按钮：输出不含 `foreignObject` 的独立 SVG，文本做 XML 转义。
 - 新增轴局部系说明、tooltip 和文档 `docs/formulas/shaft-local-frames.md`。
 - `BearingSpec` 新增可选 `designation`；默认蜗杆/助力轴 4 个轴承使用 `6205`，输入小齿轮轴留空；UI 调用既有 `BearingBlock` 推导 S0/L10h，并将轴承 warning 上抛到承载轴。
+- 复审修复：上抛的轴承 warning 同时进入承载轴 `DetailModel.check_warnings`，在“校核报警”tab 保留 `BRG·L/R/U` 来源。
+- 复审修复：`__epsCenterOnNode` 写入显式 `centerNodeId` intent，下一次 NiceGUI refresh 在当前 DOM 重放定位；用户 zoom、pan、fit 或居中才清除该 intent。
+- 复审修复：矩阵状态记录上一次 viewport 尺寸；非 fit 视图 resize 时以旧 viewport 的 world center 反解新 `tx/ty`。
 
 ## Architecture Decisions
 
@@ -40,7 +43,8 @@
 | Task 8 | SVG/app smoke 7 passed；全量 300 passed |
 | Task 9 | topology/interaction 48 passed；全量 302 passed |
 | Task 10 | interaction/presets 22 passed；全量 305 passed |
-| 收尾 | `.venv/bin/python -m pytest tests/ -q`：305 passed；`git diff --check` 通过 |
+| 复审 P1 | interaction/workbench 38 passed；全量 308 passed |
+| 收尾 | `.venv/bin/python -m pytest tests/ -q`：308 passed；`git diff --check` 通过 |
 
 额外覆盖：XML 解析、`&<>` 文本转义、默认型号映射、正转速 L10h、静态/无速度源 N/A、真实 `motor_torque_Nm=200` 时 `S0=0.39 < 1.0` 且 warning 上抛。
 
@@ -55,6 +59,7 @@
 - 表单将真实 `torque_input_Nm` 改为 200 后重新计算，蜗杆轴和助力小齿轮轴出现黄色 `!` 徽章；随后已点“恢复示例参数”。
 - “导出拓扑 SVG”实际触发下载；下载文件可被 XML 解析，根为 SVG，含 9 条 load-arrow 连线。
 - 浏览器控制台：0 errors、0 warnings。
+- 复审浏览器检查：调用 `__epsCenterOnNode("rack")` 后触发 selection refresh，intent 仍为 `rack`，且 rack 中心相对视口中心为 `dx=0, dy=0`；用户放大后将 viewport 从 `368×824` 调整至 `608×824`，world center 保持 `(485, 508.5714)`。
 
 浏览器截图、下载的 SVG 和 Playwright session 文件均为验收临时产物，已在提交前清理，未纳入版本控制。
 
@@ -70,6 +75,7 @@
 8. `2b21b7c feat: export topology as standalone SVG`
 9. `7757763 feat: expose local shaft coordinate frames`
 10. `03cc75b feat: derive bearing checks and roll warnings to shafts`
+11. 本次复审修复提交：轴详情 warning、refresh 定位 intent、resize world-center 保持和验收报告修正。
 
 ## Remaining Work
 

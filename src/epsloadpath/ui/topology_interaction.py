@@ -346,6 +346,7 @@ def build_dual_detail_model(
         content=content,
         output_rows=output_rows,
         frame_note=FRAME_NOTES.get(block_id),
+        check_warnings=_carrier_bearing_warnings(block_id, input_data, result),
     )
 
 
@@ -384,6 +385,28 @@ def build_bearing_check_results(
             bearing_inputs["speed_rpm"] = block_results[speed_block].outputs[speed_port]
         checks[node_id] = block.calculate(bearing_inputs)
     return checks
+
+
+def _carrier_bearing_warnings(
+    shaft_id: str,
+    input_data: DualPinionInput,
+    result: DualPinionResult | dict[str, BlockResult],
+) -> list[str]:
+    """汇总承载轴上已指定型号轴承的 warning，并保留 BRG 来源。"""
+    messages: list[str] = []
+    for node_id, check in build_bearing_check_results(input_data, result).items():
+        carrier_id, _ = BEARING_WATCH_MAP[node_id]
+        if carrier_id != shaft_id:
+            continue
+        checks = check.outputs.get("checks")
+        if not isinstance(checks, dict):
+            continue
+        warnings = checks.get("warnings")
+        if not isinstance(warnings, list):
+            continue
+        prefix = _BEARING_DISPLAY_NAMES[node_id]
+        messages.extend(f"{prefix}: {warning}" for warning in warnings)
+    return messages
 
 
 def build_block_warning_flags(

@@ -131,12 +131,25 @@ def get_viewport_matrix_js() -> str:
       Number.isFinite(state.tx) && Number.isFinite(state.ty) &&
       Number.isFinite(state.kFit) && state.kFit > 0;
   }
+  function rememberViewportSize() {
+    state.viewportWidth = area.clientWidth;
+    state.viewportHeight = area.clientHeight;
+  }
+  function worldCenterFromViewport(width, height) {
+    var viewportWidth = Number.isFinite(width) && width > 0 ? width : area.clientWidth;
+    var viewportHeight = Number.isFinite(height) && height > 0 ? height : area.clientHeight;
+    return {
+      x: (viewportWidth / 2 - state.tx) / state.k,
+      y: (viewportHeight / 2 - state.ty) / state.k
+    };
+  }
   function apply() {
     if (!stateIsFinite()) { fitView(); return; }
     content.style.transform =
       'translate(' + state.tx + 'px,' + state.ty + 'px) scale(' + state.k + ')';
     var badge = document.getElementById('topo-zoom-level');
     if (badge) badge.textContent = Math.round(state.k / state.kFit * 100) + '%';
+    rememberViewportSize();
   }
   function computeFit() {
     var availW = area.clientWidth - PADDING, availH = area.clientHeight - PADDING;
@@ -150,6 +163,7 @@ def get_viewport_matrix_js() -> str:
     state.k = kFit;
     state.tx = (area.clientWidth - WORLD_W * kFit) / 2;
     state.ty = (area.clientHeight - WORLD_H * kFit) / 2;
+    state.centerNodeId = null;
     window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
     apply();
   }
@@ -159,6 +173,7 @@ def get_viewport_matrix_js() -> str:
     state.tx = px - (kNew / state.k) * (px - state.tx);
     state.ty = py - (kNew / state.k) * (py - state.ty);
     state.k = kNew;
+    state.centerNodeId = null;
     apply();
   }
   function centerZoom(factor) {
@@ -167,6 +182,7 @@ def get_viewport_matrix_js() -> str:
   function centerView() {
     state.tx = (area.clientWidth - WORLD_W * state.k) / 2;
     state.ty = (area.clientHeight - WORLD_H * state.k) / 2;
+    state.centerNodeId = null;
     window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
     apply();
   }
@@ -175,24 +191,33 @@ def get_viewport_matrix_js() -> str:
       window.sessionStorage.getItem('eps.wb.topologyUserPanned') !== '1' &&
       Math.abs(state.k - state.kFit) < 1e-9;
   }
+  function centerNode(nodeId) {
+    var element = content.querySelector('[data-node="' + nodeId + '"], [data-block="' + nodeId + '"]');
+    if (!element) return false;
+    var wx = element.offsetLeft + element.offsetWidth / 2;
+    var wy = element.offsetTop + element.offsetHeight / 2;
+    state.tx = area.clientWidth / 2 - wx * state.k;
+    state.ty = area.clientHeight / 2 - wy * state.k;
+    state.centerNodeId = nodeId;
+    apply();
+    return true;
+  }
   function handleResize() {
     var wasFit = isAtFit();
+    var center = worldCenterFromViewport(state.viewportWidth, state.viewportHeight);
     var nextFit = computeFit();
     if (nextFit === null) return;
-    if (wasFit) { fitView(); return; }
     state.kFit = nextFit;
+    if (state.centerNodeId) { centerNode(state.centerNodeId); return; }
+    if (wasFit) { fitView(); return; }
+    state.tx = area.clientWidth / 2 - center.x * state.k;
+    state.ty = area.clientHeight / 2 - center.y * state.k;
     apply();
   }
 
   window.__epsFitTopology = fitView;
   window.__epsCenterOnNode = function(nodeId) {
-    var element = content.querySelector('[data-node="' + nodeId + '"], [data-block="' + nodeId + '"]');
-    if (!element) return;
-    var wx = element.offsetLeft + element.offsetWidth / 2;
-    var wy = element.offsetTop + element.offsetHeight / 2;
-    state.tx = area.clientWidth / 2 - wx * state.k;
-    state.ty = area.clientHeight / 2 - wy * state.k;
-    apply();
+    centerNode(nodeId);
   };
   window.__epsViewportActions = {
     fit: fitView,
@@ -225,6 +250,7 @@ def get_viewport_matrix_js() -> str:
       function move(moveEvent) {
         state.tx = baseTx + (moveEvent.clientX - startX);
         state.ty = baseTy + (moveEvent.clientY - startY);
+        state.centerNodeId = null;
         window.sessionStorage.setItem('eps.wb.topologyUserPanned', '1');
         apply();
       }
@@ -273,15 +299,19 @@ def get_viewport_matrix_js() -> str:
     });
   }
 
-  var panned = window.sessionStorage.getItem('eps.wb.topologyUserPanned') === '1';
-  if (!state.ready || !stateIsFinite() || (!panned && Math.abs(state.k - state.kFit) < 1e-9)) {
-    state.ready = true;
-    fitView();
-  } else {
-    var kFit = computeFit();
-    if (kFit !== null) state.kFit = kFit;
-    apply();
+  function restoreViewport() {
+    if (state.centerNodeId) { centerNode(state.centerNodeId); return; }
+    var panned = window.sessionStorage.getItem('eps.wb.topologyUserPanned') === '1';
+    if (!state.ready || !stateIsFinite() || (!panned && Math.abs(state.k - state.kFit) < 1e-9)) {
+      state.ready = true;
+      fitView();
+    } else {
+      var kFit = computeFit();
+      if (kFit !== null) state.kFit = kFit;
+      apply();
+    }
   }
+  restoreViewport();
 })();
 """
 
