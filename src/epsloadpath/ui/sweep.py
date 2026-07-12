@@ -258,6 +258,21 @@ def render_sweep_runs_chart_html(runs: list[SweepRun], param_path: str) -> str:
     return "".join(charts) or '<div class="dock-status">扫描数据不包含有限数值。</div>'
 
 
+def sweep_runs_to_csv(runs: list[SweepRun]) -> str:
+    """将全部可见扫描记录纵向合并为 UTF-8 CSV 文本。"""
+    frames: list[pd.DataFrame] = []
+    for run in runs:
+        if not run.visible:
+            continue
+        frame = run.df.copy()
+        frame.insert(0, "param_path", run.param_path)
+        frame.insert(0, "run_label", run.label)
+        frames.append(frame)
+    if not frames:
+        return "run_label,param_path\n"
+    return pd.concat(frames, ignore_index=True).to_csv(index=False)
+
+
 def build_sweep_param_options(graph: AssemblyGraph) -> list[dict[str, str]]:
     """从 DAG 静态输入生成可扫描参数列表。
 

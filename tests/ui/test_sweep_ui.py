@@ -49,3 +49,19 @@ def test_sweep_runs_render_one_chart_per_output():
 
     assert html.count("data-sweep-output=") == 2
     assert "force" in html and "torque" in html
+
+
+def test_sweep_runs_to_csv_includes_only_visible_runs():
+    from epsloadpath.ui.sweep import SweepRun, sweep_runs_to_csv
+
+    df = pd.DataFrame({"param": [1.0], "out": [10.0]})
+    runs = [
+        SweepRun("r1", "a", "param", "a.param", "run1", df, True),
+        SweepRun("r2", "a", "param", "a.param", "hidden", df, False),
+    ]
+
+    csv_text = sweep_runs_to_csv(runs)
+
+    assert csv_text.splitlines()[0].startswith("run_label,param_path")
+    assert "run1" in csv_text
+    assert "hidden" not in csv_text

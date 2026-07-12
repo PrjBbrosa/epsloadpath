@@ -196,6 +196,13 @@ def test_recalculate_preserves_sweep_runs_but_reset_clears_them():
     assert reset.sweep_runs == []
 
 
+def test_sweep_panel_has_csv_export():
+    source = inspect.getsource(app_module._render_dock)
+
+    assert "导出扫描 CSV" in source
+    assert "sweep_runs_to_csv" in source
+
+
 def test_unpin_watch_item_removes_existing_watch():
     state = build_initial_state()
     state = pin_watch_item(

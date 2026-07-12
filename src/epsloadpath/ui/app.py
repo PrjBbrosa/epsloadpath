@@ -32,6 +32,7 @@ from epsloadpath.ui.sweep import (
     SweepRun,
     build_sweep_param_options,
     render_sweep_runs_chart_html,
+    sweep_runs_to_csv,
 )
 from epsloadpath.ui.topology import build_probe_labels_html, render_topology_html, get_topology_bind_js
 from epsloadpath.ui.topology_model import get_dual_pinion_scene
@@ -1747,6 +1748,16 @@ def _render_dock(
                         status.set_text(status_text)
 
                     ui.button("执行扫描", on_click=_run_sweep).props("dense size=sm color=red-8")
+                    visible_runs = [run for run in state.sweep_runs if run.visible]
+
+                    def _download_sweep_csv() -> None:
+                        ui.download(sweep_runs_to_csv(state.sweep_runs).encode("utf-8"), "sweep-runs.csv")
+                        status.set_text("已生成 sweep-runs.csv。")
+
+                    csv_props = "outline dense size=sm color=grey-8"
+                    if not visible_runs:
+                        csv_props += " disable"
+                    ui.button("导出扫描 CSV", on_click=_download_sweep_csv).props(csv_props)
                     if state.sweep_runs:
                         ui.html('<div class="subgroup-title">扫描记录</div>')
                         for run in state.sweep_runs:
