@@ -161,7 +161,7 @@ def _render_card(
     h: int,
     *,
     block_id: str | None = None,
-    values: dict[str, float] | None = None,
+    values: dict[str, float | str] | None = None,
     vertical: bool = False,
     selected: bool = False,
     linked: bool = False,
@@ -240,7 +240,7 @@ def _render_card(
                 f'<div style="font-size:8px;letter-spacing:1px;color:{_TEXT_TERTIARY};'
                 f'font-weight:600;text-transform:uppercase;">{metric_label}</div>'
                 f'<span style="font-family:monospace;font-size:13px;color:{_ACCENT};'
-                f'font-weight:600;">{_format_value(val)}</span>'
+                f'font-weight:600;">{val if isinstance(val, str) else _format_value(val)}</span>'
                 f'<span style="font-size:9px;color:{_TEXT_TERTIARY};margin-left:2px;">'
                 f"{unit}</span></div>"
             )

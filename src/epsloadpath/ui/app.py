@@ -44,6 +44,7 @@ from epsloadpath.ui.topology_interaction import (
     build_bearing_fix_flags,
     build_palette_entries,
     build_block_warning_flags,
+    build_compare_block_values,
     build_dual_detail_model,
     build_dual_pinion_block_results,
     build_dual_pinion_input,
@@ -867,6 +868,8 @@ class WorkbenchState:
     cases: dict[str, dict[str, Any]] = field(default_factory=dict)
     active_case_name: str | None = None
     compare: CompareState | None = None
+    compare_input_a: DualPinionInput | None = None
+    compare_result_a: DualPinionResult | None = None
 
 
 def build_initial_state() -> WorkbenchState:
@@ -886,8 +889,10 @@ def recalculate_from_form_data(form_data: dict[str, Any], previous_state: Workbe
         previous_state.extras.model_dump(mode="json"),
     )
     try:
-        input_data = Stage1Input.model_validate(normalized_form_data)
-        extras = DualPinionExtras.model_validate(extras_data)
+        input_data, extras, dual_input_data, dual_result = _solve_form_snapshot(
+            {**normalized_form_data, "dual_extras": extras_data},
+            fallback_extras=previous_state.extras,
+        )
     except ValidationError as exc:
         restored_form = {**normalized_form_data, "dual_extras": extras_data}
         return _preserve_last_success_state(
@@ -911,6 +916,7 @@ def recalculate_from_form_data(form_data: dict[str, Any], previous_state: Workbe
             extras,
             status_text="已重新计算",
             previous_state=previous_state,
+            solved_dual=(dual_input_data, dual_result),
         )
     except Exception as exc:
         restored_form = {**normalized_form_data, "dual_extras": extras_data}
@@ -920,6 +926,23 @@ def recalculate_from_form_data(form_data: dict[str, Any], previous_state: Workbe
             error_message=str(exc),
             status_text="计算失败",
         )
+
+
+def _solve_form_snapshot(
+    form_data: dict[str, Any],
+    *,
+    fallback_extras: DualPinionExtras | None = None,
+) -> tuple[Stage1Input, DualPinionExtras, DualPinionInput, DualPinionResult]:
+    """从表单快照校验并完成一次完整双小齿轮求解。"""
+    normalized_form_data = deepcopy(form_data)
+    extras_data = normalized_form_data.pop(
+        "dual_extras",
+        (fallback_extras or build_default_dual_pinion_extras()).model_dump(mode="json"),
+    )
+    input_data = Stage1Input.model_validate(normalized_form_data)
+    extras = DualPinionExtras.model_validate(extras_data)
+    dual_input_data = build_dual_pinion_input(input_data, extras)
+    return input_data, extras, dual_input_data, build_dual_pinion_result(dual_input_data)
 
 
 def reset_to_default_state(previous_state: WorkbenchState | None = None) -> WorkbenchState:
@@ -1014,6 +1037,34 @@ def get_active_summary(state: WorkbenchState) -> list[SummaryEntry]:
     return build_summary_model(state.dual_input_data, state.dual_result)
 
 
+def _topology_values_for_state(state: WorkbenchState) -> dict[str, dict[str, float | str]]:
+    """根据当前模式返回单值或已缓存的 A/B 拓扑值。"""
+    if (
+        state.compare is not None
+        and state.compare_result_a is not None
+        and state.dual_result is not None
+    ):
+        return build_compare_block_values(state.compare_result_a, state.dual_result)
+    return build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
+
+
+def _compare_summary_for_state(
+    state: WorkbenchState,
+) -> tuple[list[SummaryEntry], list[SummaryEntry]] | None:
+    """返回已缓存 A 与当前实时 B 的摘要；渲染过程不触发求解。"""
+    if (
+        state.compare is None
+        or state.compare_input_a is None
+        or state.compare_result_a is None
+        or state.dual_result is None
+    ):
+        return None
+    return (
+        build_summary_model(state.compare_input_a, state.compare_result_a),
+        build_summary_model(state.dual_input_data, state.dual_result),
+    )
+
+
 def _linked_block_ids_for_state(state: WorkbenchState) -> tuple[str, ...]:
     """根据选中块和左栏表单组生成拓扑浅高亮 block 集合。"""
     linked: set[str] = set()
@@ -1065,9 +1116,13 @@ def _build_computed_state(
     previous_state: WorkbenchState | None = None,
     clear_selection: bool = False,
     clear_case_context: bool = False,
+    solved_dual: tuple[DualPinionInput, DualPinionResult] | None = None,
 ) -> WorkbenchState:
-    dual_input_data = build_dual_pinion_input(input_data, extras)
-    dual_result = build_dual_pinion_result(dual_input_data)
+    if solved_dual is None:
+        dual_input_data = build_dual_pinion_input(input_data, extras)
+        dual_result = build_dual_pinion_result(dual_input_data)
+    else:
+        dual_input_data, dual_result = solved_dual
     watch_state = _clone_watch_state(previous_state.watch_state) if previous_state is not None else WatchPanelState()
     if previous_state is None or clear_selection:
         selection = TopologySelectionState()
@@ -1094,6 +1149,12 @@ def _build_computed_state(
             None if clear_case_context or previous_state is None else previous_state.active_case_name
         ),
         compare=None if clear_case_context or previous_state is None else previous_state.compare,
+        compare_input_a=(
+            None if clear_case_context or previous_state is None else previous_state.compare_input_a
+        ),
+        compare_result_a=(
+            None if clear_case_context or previous_state is None else previous_state.compare_result_a
+        ),
     )
 
 
@@ -1118,6 +1179,8 @@ def _preserve_last_success_state(
         cases=deepcopy(previous_state.cases),
         active_case_name=previous_state.active_case_name,
         compare=previous_state.compare,
+        compare_input_a=previous_state.compare_input_a,
+        compare_result_a=previous_state.compare_result_a,
     )
 
 
@@ -1254,6 +1317,8 @@ def main(*, native: bool = False) -> None:
                 cases=delete_case(state.cases, name),
                 active_case_name=None if state.active_case_name == name else state.active_case_name,
                 compare=comparison,
+                compare_input_a=None if comparison is None else state.compare_input_a,
+                compare_result_a=None if comparison is None else state.compare_result_a,
             )
             render.refresh()
 
@@ -1273,16 +1338,34 @@ def main(*, native: bool = False) -> None:
                     status_text="进入对比失败",
                 )
             else:
-                state_holder["state"] = replace(
-                    candidate,
-                    active_case_name=case_b,
-                    compare=CompareState(case_a, case_b),
-                )
+                try:
+                    _, _, result_a_input, result_a = _solve_form_snapshot(
+                        state.cases[case_a], fallback_extras=state.extras
+                    )
+                except (ValidationError, ValueError) as exc:
+                    state_holder["state"] = replace(
+                        state,
+                        error_message=f"进入对比失败：{exc}",
+                        status_text="进入对比失败",
+                    )
+                else:
+                    state_holder["state"] = replace(
+                        candidate,
+                        active_case_name=case_b,
+                        compare=CompareState(case_a, case_b),
+                        compare_input_a=result_a_input,
+                        compare_result_a=result_a,
+                    )
             render.refresh()
 
         def on_exit_compare() -> None:
             """退出对比但保留当前实时 B 工作副本。"""
-            state_holder["state"] = replace(state_holder["state"], compare=None)
+            state_holder["state"] = replace(
+                state_holder["state"],
+                compare=None,
+                compare_input_a=None,
+                compare_result_a=None,
+            )
             render.refresh()
 
         @ui.refreshable
@@ -1290,6 +1373,7 @@ def main(*, native: bool = False) -> None:
             state = state_holder["state"]
             detail_model = get_active_detail_model(state)
             summary = get_active_summary(state)
+            compare_summary = _compare_summary_for_state(state)
             linked_block_ids = _linked_block_ids_for_state(state)
 
             def on_pin(item: WatchItem) -> None:
@@ -1360,6 +1444,7 @@ def main(*, native: bool = False) -> None:
                         state,
                         detail_model,
                         summary,
+                        compare_summary,
                         linked_block_ids,
                         on_recalculate,
                         on_form_commit,
@@ -1387,6 +1472,7 @@ def render_workbench(
     state: WorkbenchState,
     detail_model: DetailModel | None,
     summary: list[SummaryEntry],
+    compare_summary: tuple[list[SummaryEntry], list[SummaryEntry]] | None,
     linked_block_ids: tuple[str, ...],
     on_recalculate: Callable[[], None],
     on_form_commit: Callable[[], None],
@@ -1413,7 +1499,15 @@ def render_workbench(
         ui.html('<div class="wb-handle" data-resize="left"><span class="wb-handle-grip"></span></div>')
         _render_topology_column(ui, state, linked_block_ids, bridge.id, on_view_back)
         ui.html('<div class="wb-handle" data-resize="right"><span class="wb-handle-grip"></span></div>')
-        _render_detail_column(ui, state, detail_model, summary, on_pin, on_select_block)
+        _render_detail_column(
+            ui,
+            state,
+            detail_model,
+            summary,
+            compare_summary,
+            on_pin,
+            on_select_block,
+        )
     _render_dock(
         ui,
         state,
@@ -1464,7 +1558,7 @@ def _render_topology_column(
         if state.selection.view_mode == "shaft_detail" and state.selection.detail_block_id:
             _render_shaft_detail_view(ui, state, on_view_back)
             return
-        values = build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
+        values = _topology_values_for_state(state)
         warning_flags = (
             build_block_warning_flags(state.dual_input_data, state.dual_result)
             if state.dual_result is not None
@@ -1875,6 +1969,7 @@ def _render_detail_column(
     state: WorkbenchState,
     detail_model: DetailModel | None,
     summary: list[SummaryEntry],
+    compare_summary: tuple[list[SummaryEntry], list[SummaryEntry]] | None,
     on_pin: Callable[[WatchItem], None],
     on_select_block: Callable[[str], None],
 ) -> None:
@@ -1882,6 +1977,24 @@ def _render_detail_column(
     with ui.element("div").classes("workbench-column detail-card col-right"):
         if detail_model is None:
             ui.html('<div class="section-title">Summary</div>')
+            if compare_summary is not None:
+                summary_a, summary_b = compare_summary
+                ui.html('<div class="compare-summary-head"><span>A</span><span>当前实时 B</span></div>')
+                for entry_a, entry_b in zip(summary_a, summary_b, strict=True):
+                    with ui.element("div").classes("summary-card").on(
+                        "click",
+                        lambda _event, block_id=entry_b.block_id: on_select_block(block_id),
+                    ):
+                        ui.html(
+                            f'<div class="group-title">{escape(entry_b.title)}</div>'
+                            '<div class="kv-grid">'
+                            f'<div class="kv-value">A · {entry_a.headline_value:,.2f} '
+                            f'{escape(entry_a.headline_unit)}</div>'
+                            f'<div class="kv-value">B · {entry_b.headline_value:,.2f} '
+                            f'{escape(entry_b.headline_unit)}</div>'
+                            "</div>"
+                        )
+                return
             for entry in summary:
                 with ui.element("div").classes("summary-card").on(
                     "click",
@@ -2011,6 +2124,11 @@ def _render_hero(ui: Any, state: WorkbenchState, on_reset: Any, on_recalculate: 
         ui.html('<div class="hero-bar-title">EPS Stage1 工作台</div>')
         with ui.element("div").classes("hero-bar-status-row"):
             ui.html(f'<div class="status-chip">{escape(status_chip_text(state))}</div>')
+            if state.compare is not None:
+                ui.html(
+                    f'<div class="status-chip">对比中：{escape(state.compare.case_a)} vs '
+                    f'{escape(state.compare.case_b)}</div>'
+                )
             ui.button("恢复示例参数", on_click=on_reset).props("outline dense color=grey-8 size=sm")
             ui.button("重新计算", on_click=on_recalculate).props("unelevated dense color=red-8 size=sm")
 

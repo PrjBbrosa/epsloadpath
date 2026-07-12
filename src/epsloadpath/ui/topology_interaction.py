@@ -332,6 +332,29 @@ def build_dual_topology_block_values(
     }
 
 
+def build_compare_block_values(
+    result_a: DualPinionResult | dict[str, BlockResult],
+    result_b: DualPinionResult | dict[str, BlockResult],
+) -> dict[str, dict[str, str]]:
+    """将两组已求解结果格式化为 A → B (Δ%) 拓扑指标。"""
+    from epsloadpath.ui.case_store import format_compare_value
+
+    values_a = build_dual_topology_block_values(result_a)
+    values_b = build_dual_topology_block_values(result_b)
+    if values_a.keys() != values_b.keys():
+        raise ValueError("A/B 拓扑块集合不一致")
+    compared: dict[str, dict[str, str]] = {}
+    for block_id, fields_a in values_a.items():
+        fields_b = values_b[block_id]
+        if fields_a.keys() != fields_b.keys():
+            raise ValueError(f"A/B 块 {block_id} 字段集合不一致")
+        compared[block_id] = {
+            field: format_compare_value(value_a, fields_b[field])
+            for field, value_a in fields_a.items()
+        }
+    return compared
+
+
 def build_dual_detail_model(
     block_id: str,
     input_data: DualPinionInput,

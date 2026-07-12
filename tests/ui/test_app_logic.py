@@ -169,6 +169,17 @@ def test_dock_has_cases_tab_and_callbacks_wired():
     assert "on_enter_compare" in page_source
 
 
+def test_compare_state_caches_a_result_and_reuses_current_b_result():
+    """对比态不应在渲染阶段重复求解 A 或 B。"""
+    state = build_initial_state()
+    state.compare = CompareState("A", "B")
+    state.compare_input_a = state.dual_input_data
+    state.compare_result_a = state.dual_result
+
+    assert app_module._topology_values_for_state(state)["worm_shaft"]["fa_N"]
+    assert app_module._compare_summary_for_state(state) is not None
+
+
 def test_unpin_watch_item_removes_existing_watch():
     state = build_initial_state()
     state = pin_watch_item(

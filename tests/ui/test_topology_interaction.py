@@ -35,6 +35,29 @@ def test_dual_pinion_block_results_cover_new_ids(minimal_dual_pinion_input):
     assert "net_travel_force_N" in results["rack"].outputs
 
 
+def test_compare_block_values_formats_pairs(minimal_dual_pinion_input):
+    """对比值预格式化为 A → B (Δ%)，键集与单值版一致。"""
+    from epsloadpath.ui.topology_interaction import (
+        build_compare_block_values,
+        build_dual_pinion_result,
+        build_dual_topology_block_values,
+    )
+
+    base = build_dual_pinion_result(minimal_dual_pinion_input)
+    boosted_input = minimal_dual_pinion_input.model_copy(deep=True)
+    boosted_input.driver_input_torque_Nm *= 2
+    boosted = build_dual_pinion_result(boosted_input)
+
+    pairs = build_compare_block_values(base, boosted)
+    singles = build_dual_topology_block_values(base)
+
+    assert set(pairs) == set(singles)
+    sample_block = next(iter(pairs))
+    sample_field = next(iter(pairs[sample_block]))
+    assert "→" in pairs[sample_block][sample_field]
+    assert "%" in pairs[sample_block][sample_field] or "—" in pairs[sample_block][sample_field]
+
+
 def test_summary_model_one_entry_per_compute_block(minimal_dual_pinion_input):
     from epsloadpath.ui.topology_interaction import build_summary_model
 
