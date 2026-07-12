@@ -1606,6 +1606,15 @@ def _render_detail_column(
                         ).props("outline dense size=sm color=red-8")
             if detail_model.source_note:
                 ui.html(f'<div class="detail-section">{escape(detail_model.source_note)}</div>')
+            if detail_model.content is None and detail_model.frame_note:
+                ui.html(f'<div class="detail-frame-note">{escape(detail_model.frame_note)}</div>')
+            if detail_model.content is None and detail_model.output_rows:
+                _render_detail_output_rows(ui, detail_model.output_rows, on_pin)
+            if detail_model.check_warnings:
+                warnings_html = "".join(
+                    f"<li>{escape(warning)}</li>" for warning in detail_model.check_warnings
+                )
+                ui.html(f'<div class="error-banner"><ul>{warnings_html}</ul></div>')
             if detail_model.content is not None:
                 _render_detail_content_sections(ui, detail_model, on_pin)
 
@@ -1637,6 +1646,11 @@ def _render_detail_content_sections(
         ui.html(detail_model.content.trace_html)
     with ui.element("div").classes("rt-panel").props("data-rt-panel=checks"):
         ui.html(detail_model.content.checks_html)
+        if detail_model.check_warnings:
+            warnings_html = "".join(
+                f"<li>{escape(warning)}</li>" for warning in detail_model.check_warnings
+            )
+            ui.html(f'<div class="error-banner"><ul>{warnings_html}</ul></div>')
 
 
 def _render_detail_output_rows(

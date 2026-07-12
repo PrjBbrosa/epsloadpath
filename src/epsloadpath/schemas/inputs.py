@@ -23,6 +23,7 @@ class BearingSpec(BaseModel):
 
     name: str
     position_x_mm: float
+    designation: str | None = None
 
 
 class ShaftLoad(BaseModel):

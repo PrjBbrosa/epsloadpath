@@ -35,13 +35,13 @@ def build_default_stage1_input() -> Stage1Input:
             mesh_position_x_mm=90.0,
         ),
         worm_support=TwoBearingSupportConfig(
-            left_bearing=BearingSpec(name="worm_left", position_x_mm=0.0),
-            right_bearing=BearingSpec(name="worm_right", position_x_mm=100.0),
+            left_bearing=BearingSpec(name="worm_left", position_x_mm=0.0, designation="6205"),
+            right_bearing=BearingSpec(name="worm_right", position_x_mm=100.0, designation="6205"),
             arrangement=SupportArrangement.LOCATING_FLOATING_RL,
         ),
         wheel_support=TwoBearingSupportConfig(
-            left_bearing=BearingSpec(name="wheel_left", position_x_mm=30.0),
-            right_bearing=BearingSpec(name="wheel_right", position_x_mm=120.0),
+            left_bearing=BearingSpec(name="wheel_left", position_x_mm=30.0, designation="6205"),
+            right_bearing=BearingSpec(name="wheel_right", position_x_mm=120.0, designation="6205"),
             arrangement=SupportArrangement.LOCATING_FLOATING_LR,
         ),
     )

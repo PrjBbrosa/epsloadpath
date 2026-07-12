@@ -246,6 +246,46 @@ def test_frame_notes_attached_to_shaft_and_bearing_details(minimal_dual_pinion_i
     assert "x=轴向" in detail.frame_note
 
 
+def test_bearing_check_results_only_for_designated_bearings(minimal_dual_pinion_input):
+    """有型号的轴承产出校核结果；未填型号的跳过。"""
+    from epsloadpath.ui.topology_interaction import build_bearing_check_results
+
+    data = minimal_dual_pinion_input.model_copy(deep=True)
+    data.worm_support.left_bearing.designation = "6205"
+    result = build_dual_pinion_result(data)
+
+    checks = build_bearing_check_results(data, result)
+    assert "brg_worm_L" in checks
+    assert "brg_worm_R" not in checks
+    assert "S0" in checks["brg_worm_L"].outputs
+    assert checks["brg_worm_L"].outputs["L10h"] is not None
+
+    static_data = data.model_copy(deep=True)
+    static_data.motor_speed_rpm = 0.0
+    static_checks = build_bearing_check_results(
+        static_data, build_dual_pinion_result(static_data)
+    )
+    assert static_checks["brg_worm_L"].outputs["L10h"] is None
+
+    data.wheel_support.left_bearing.designation = "6205"
+    checks = build_bearing_check_results(data, result)
+    assert checks["brg_wheel_L"].outputs["L10h"] is None
+
+
+def test_bearing_warnings_roll_up_to_carrier_shaft_badge(minimal_dual_pinion_input):
+    """轴承警告上抛到承载轴徽章，轴承节点自身不挂。"""
+    from epsloadpath.ui.topology_interaction import build_block_warning_flags
+
+    data = minimal_dual_pinion_input.model_copy(deep=True)
+    data.worm_support.left_bearing.designation = "6205"
+    data.motor_torque_Nm = 200.0
+    result = build_dual_pinion_result(data)
+
+    flags = build_block_warning_flags(data, result)
+    assert flags["worm_shaft"] is True
+    assert flags.get("brg_worm_L") is not True
+
+
 def test_detail_input_load_indices_are_port_local(minimal_dual_pinion_input):
     result = build_dual_pinion_result(minimal_dual_pinion_input)
 

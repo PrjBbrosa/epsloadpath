@@ -38,6 +38,33 @@ _REACTION_NODE_SUPPORT: dict[str, tuple[str, bool]] = {
     "input_brg_lower": ("input_pinion_support", False),
 }
 
+_BEARING_SPEC_MAP: dict[str, tuple[str, str]] = {
+    "input_brg_upper": ("input_pinion_support", "left_bearing"),
+    "input_brg_lower": ("input_pinion_support", "right_bearing"),
+    "brg_worm_L": ("worm_support", "left_bearing"),
+    "brg_worm_R": ("worm_support", "right_bearing"),
+    "brg_wheel_L": ("wheel_support", "left_bearing"),
+    "brg_wheel_R": ("wheel_support", "right_bearing"),
+}
+
+_BEARING_SPEED_MAP: dict[str, tuple[str, str] | None] = {
+    "input_brg_upper": None,
+    "input_brg_lower": None,
+    "brg_worm_L": ("motor", "output_speed_rpm"),
+    "brg_worm_R": ("motor", "output_speed_rpm"),
+    "brg_wheel_L": None,
+    "brg_wheel_R": None,
+}
+
+_BEARING_DISPLAY_NAMES = {
+    "input_brg_upper": "BRG·U",
+    "input_brg_lower": "BRG·L",
+    "brg_worm_L": "BRG·L",
+    "brg_worm_R": "BRG·R",
+    "brg_wheel_L": "BRG·L",
+    "brg_wheel_R": "BRG·R",
+}
+
 COMPUTE_BLOCKS: frozenset[str] = frozenset(
     {
         "driver_input",
@@ -119,6 +146,7 @@ class DetailModel:
     output_rows: list[DrawerOutputRow] = field(default_factory=list)
     source_note: str | None = None
     frame_note: str | None = None
+    check_warnings: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -330,6 +358,34 @@ def build_bearing_fix_flags(input_data: DualPinionInput) -> dict[str, bool]:
     return flags
 
 
+def build_bearing_check_results(
+    input_data: DualPinionInput,
+    result: DualPinionResult | dict[str, BlockResult],
+) -> dict[str, BlockResult]:
+    """对已指定型号的轴承调用核心 ``BearingBlock`` 推导校核结果。"""
+    from epsloadpath.modules.bearing import BearingBlock
+
+    block_results = build_dual_pinion_block_results(input_data, result)
+    checks: dict[str, BlockResult] = {}
+    block = BearingBlock()
+    for node_id, (support_attr, bearing_attr) in _BEARING_SPEC_MAP.items():
+        spec = getattr(getattr(input_data, support_attr), bearing_attr)
+        if spec.designation is None:
+            continue
+        shaft_id, reaction_port = BEARING_WATCH_MAP[node_id]
+        reaction = block_results[shaft_id].outputs[reaction_port]
+        bearing_inputs: dict[str, object] = {
+            "reaction": reaction,
+            "config": {"designation": spec.designation},
+        }
+        speed_source = _BEARING_SPEED_MAP[node_id]
+        if speed_source is not None:
+            speed_block, speed_port = speed_source
+            bearing_inputs["speed_rpm"] = block_results[speed_block].outputs[speed_port]
+        checks[node_id] = block.calculate(bearing_inputs)
+    return checks
+
+
 def build_block_warning_flags(
     input_data: DualPinionInput,
     result: DualPinionResult | dict[str, BlockResult],
@@ -340,6 +396,11 @@ def build_block_warning_flags(
     for block_id, block_result in block_results.items():
         checks = block_result.outputs.get("checks")
         flags[block_id] = bool(isinstance(checks, dict) and checks.get("warnings"))
+    for node_id, check in build_bearing_check_results(input_data, result).items():
+        bearing_checks = check.outputs.get("checks")
+        if isinstance(bearing_checks, dict) and bearing_checks.get("warnings"):
+            shaft_id, _ = BEARING_WATCH_MAP[node_id]
+            flags[shaft_id] = True
     return flags
 
 
@@ -374,15 +435,40 @@ def _build_dual_reaction_detail_model(
             watch_item=WatchItem(source_block_id, reaction_port, "force_z_N", f"{block_id}.Fz"),
         ),
     ]
+    bearing_result = build_bearing_check_results(input_data, result).get(block_id)
+    output_rows: list[DrawerOutputRow] = []
+    warnings: list[str] = []
+    if bearing_result is not None:
+        s0 = bearing_result.outputs["S0"]
+        output_rows.append(DrawerOutputRow(label="S0", value_text=f"{s0:,.2f}"))
+        l10h = bearing_result.outputs["L10h"]
+        if l10h is None:
+            speed_source = _BEARING_SPEED_MAP[block_id]
+            if speed_source is None:
+                l10h_text = "—（当前模型无轴转速）"
+            else:
+                l10h_text = "—（静态工况无寿命小时数）"
+        else:
+            l10h_text = f"{l10h:,.1f} h"
+        output_rows.append(DrawerOutputRow(label="L10h", value_text=l10h_text))
+        check_outputs = bearing_result.outputs.get("checks")
+        if isinstance(check_outputs, dict):
+            raw_warnings = check_outputs.get("warnings", [])
+            if isinstance(raw_warnings, list):
+                warnings = [str(warning) for warning in raw_warnings]
     return DetailModel(
         block_id=block_id,
         title=f"{reaction.name} · {tag}",
         is_reaction_node=True,
         key_metrics=fields,
         content=None,
-        output_rows=[],
-        source_note=f"来源: {source_block_id}.{reaction_port}，FIX/FLT 由支承布置推导。",
+        output_rows=output_rows,
+        source_note=(
+            f"来源: {_BEARING_DISPLAY_NAMES[block_id]} → {source_block_id}.{reaction_port}，"
+            "FIX/FLT 由支承布置推导。"
+        ),
         frame_note=FRAME_NOTES.get(source_block_id),
+        check_warnings=warnings,
     )
 
 
