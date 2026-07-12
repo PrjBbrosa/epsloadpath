@@ -218,6 +218,13 @@ def test_dock_has_diagnostics_tab_and_selection_wiring():
     assert "on_select_block" in source
 
 
+def test_bearing_support_forms_expose_optional_designation_input():
+    source = inspect.getsource(app_module._render_support_form_group)
+
+    assert "designation" in source
+    assert "_render_optional_text_field" in source
+
+
 def test_export_panel_uses_model_file_dialog_and_upload():
     source = inspect.getsource(app_module._render_dock)
 

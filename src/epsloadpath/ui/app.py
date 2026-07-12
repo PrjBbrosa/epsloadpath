@@ -2482,6 +2482,13 @@ def _render_support_form_group(
         _render_group_title(ui, title, key, on_select_group)
         ui.html('<div class="subgroup-title">left bearing</div>')
         _render_text_field(ui, "name", values["left_bearing"], ("name",), values["left_bearing"]["name"])
+        _render_optional_text_field(
+            ui,
+            "designation",
+            values["left_bearing"],
+            ("designation",),
+            values["left_bearing"].get("designation"),
+        )
         _render_number_field(
             ui,
             "position_x_mm",
@@ -2491,6 +2498,13 @@ def _render_support_form_group(
         )
         ui.html('<div class="subgroup-title">right bearing</div>')
         _render_text_field(ui, "name", values["right_bearing"], ("name",), values["right_bearing"]["name"])
+        _render_optional_text_field(
+            ui,
+            "designation",
+            values["right_bearing"],
+            ("designation",),
+            values["right_bearing"].get("designation"),
+        )
         _render_number_field(
             ui,
             "position_x_mm",
@@ -2549,6 +2563,25 @@ def _render_text_field(
         label=label,
         value=value,
         on_change=lambda event, current_path=tuple(path): _set_nested_value(form_data, current_path, event.value),
+    ).props("outlined dense").classes("w-full")
+
+
+def _render_optional_text_field(
+    ui: Any,
+    label: str,
+    form_data: dict[str, Any],
+    path: Sequence[str],
+    value: str | None,
+) -> None:
+    """渲染空值映射为 ``None`` 的可选文本字段。"""
+    ui.input(
+        label=label,
+        value=value or "",
+        on_change=lambda event, current_path=tuple(path): _set_nested_value(
+            form_data,
+            current_path,
+            str(event.value).strip() or None,
+        ),
     ).props("outlined dense").classes("w-full")
 
 
