@@ -444,9 +444,23 @@ def get_topology_bind_js(bridge_element_id: int) -> str:
     if (el._topoBound) return;
     el._topoBound = true;
     el.style.cursor = 'pointer';
+    var clickTimer = null;
     el.addEventListener('click', function(e) {{
       e.stopPropagation();
-      emitBlockEvent({{blockId: el.getAttribute('data-block'), clickType: 'click'}});
+      if (clickTimer !== null) window.clearTimeout(clickTimer);
+      clickTimer = window.setTimeout(function() {{
+        clickTimer = null;
+        emitBlockEvent({{blockId: el.getAttribute('data-block'), clickType: 'click'}});
+      }}, 220);
+    }});
+    el.addEventListener('dblclick', function(e) {{
+      e.stopPropagation();
+      e.preventDefault();
+      if (clickTimer !== null) {{
+        window.clearTimeout(clickTimer);
+        clickTimer = null;
+      }}
+      emitBlockEvent({{blockId: el.getAttribute('data-block'), clickType: 'dblclick'}});
     }});
   }});
 }})();

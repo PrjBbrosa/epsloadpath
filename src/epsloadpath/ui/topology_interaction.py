@@ -114,6 +114,12 @@ _SUMMARY_ORDER = (
 
 DUAL_BLOCK_IDS = list(_SUMMARY_ORDER)
 
+SHAFT_DETAIL_BLOCKS: tuple[str, ...] = (
+    "input_pinion_shaft",
+    "worm_shaft",
+    "wheel_shaft",
+)
+
 
 @dataclass(slots=True)
 class PopupField:
@@ -167,6 +173,8 @@ class TopologySelectionState:
 
     selected_block_id: str | None = None
     linked_group: str | None = None
+    view_mode: str = "topology"
+    detail_block_id: str | None = None
 
 
 def build_dual_pinion_result(input_data: DualPinionInput) -> DualPinionResult:

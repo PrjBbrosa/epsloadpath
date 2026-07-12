@@ -195,16 +195,16 @@ def test_selected_and_linked_attributes_injected():
     assert re.search(r'data-block="[^"]+"[^>]*data-linked="1"', plain) is None
 
 
-def test_bind_js_has_no_dblclick_timer():
-    """拓扑点击应即时派发，不再等待双击窗口。"""
+def test_topology_bind_js_emits_dblclick_events_without_click_leakage():
+    """拓扑以计时器仲裁单击和双击，双击不得先刷新为单击。"""
     from epsloadpath.ui.topology import get_topology_bind_js
 
     js = get_topology_bind_js(bridge_element_id=1)
 
-    assert "dblclick" not in js
-    assert "setTimeout" not in js
-    assert "_topoClickTimer" not in js
-    assert "300" not in js
+    assert "dblclick" in js
+    assert "clickType: 'dblclick'" in js
+    assert "setTimeout" in js
+    assert "clearTimeout" in js
 
 
 def test_topology_bearing_fix_flags_change_rendering():

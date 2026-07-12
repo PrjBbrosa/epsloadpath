@@ -43,6 +43,26 @@ def test_handle_topology_event_updates_single_selection_and_detail_model():
     assert get_active_summary(cleared)
 
 
+def test_dblclick_on_shaft_enters_detail_and_escape_returns():
+    """双击轴块进入下钻；Esc 先返回拓扑、再取消选中，非轴块不下钻。"""
+    state = build_initial_state()
+
+    state = handle_topology_event(state, block_id="worm_shaft", click_type="dblclick")
+    assert state.selection.view_mode == "shaft_detail"
+    assert state.selection.detail_block_id == "worm_shaft"
+    assert state.selection.selected_block_id == "worm_shaft"
+
+    state = handle_topology_event(state, block_id="", click_type="escape")
+    assert state.selection.view_mode == "topology"
+    assert state.selection.selected_block_id == "worm_shaft"
+
+    state = handle_topology_event(state, block_id="", click_type="escape")
+    assert state.selection.selected_block_id is None
+
+    state = handle_topology_event(state, block_id="rack", click_type="dblclick")
+    assert state.selection.view_mode == "topology"
+
+
 def test_handle_topology_event_exposes_dual_pinion_detail_nodes():
     state = build_initial_state()
 

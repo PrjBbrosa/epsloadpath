@@ -36,6 +36,7 @@ from epsloadpath.ui.topology_interaction import (
     DrawerOutputRow,
     SummaryEntry,
     TopologySelectionState,
+    SHAFT_DETAIL_BLOCKS,
     _build_block_input_info_from_graph,
     build_bearing_fix_flags,
     build_block_warning_flags,
@@ -915,6 +916,29 @@ def parse_topology_event_args(args: Any) -> tuple[str, str]:
 
 def handle_topology_event(state: WorkbenchState, *, block_id: str, click_type: str) -> WorkbenchState:
     """根据拓扑桥接事件更新三栏单一选中态。"""
+    if click_type == "dblclick":
+        if block_id in SHAFT_DETAIL_BLOCKS:
+            return replace(
+                state,
+                selection=replace(
+                    state.selection,
+                    selected_block_id=block_id,
+                    detail_block_id=block_id,
+                    view_mode="shaft_detail",
+                    linked_group=None,
+                ),
+            )
+        return state
+    if click_type == "escape":
+        if state.selection.view_mode == "shaft_detail":
+            return replace(
+                state,
+                selection=replace(state.selection, view_mode="topology", detail_block_id=None),
+            )
+        return replace(
+            state,
+            selection=replace(state.selection, selected_block_id=None, linked_group=None),
+        )
     next_selection = reduce_selection(state.selection, block_id=block_id, click_type=click_type)
     if click_type == "click":
         next_selection = replace(next_selection, linked_group=None)
