@@ -27,3 +27,6 @@ epsloadpath = ["data/**/*.json"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+markers = [
+  "browser: Playwright 浏览器端到端回归；默认跳过，需 --run-browser 或环境变量 EPS_BROWSER_TESTS=1 才运行",
+]
