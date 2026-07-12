@@ -218,6 +218,13 @@ def get_viewport_matrix_js() -> str:
       Number.isFinite(state.tx) && Number.isFinite(state.ty) &&
       Number.isFinite(state.kFit) && state.kFit > 0;
   }
+  function topologyDetached() {
+    // 详图模式（shaft_detail）下 .topology-scroll-area 不在 DOM，旧闭包仍持有
+    // 已 detach 的 area（clientWidth=0）。动作执行前实时核对：当前 document
+    // 无拓扑区域或本闭包的 area 已脱离文档时一律 no-op，绝不改共享的
+    // window.__epsViewport 矩阵，避免返回拓扑后视口与离开时不一致。
+    return !document.querySelector('.topology-scroll-area') || !document.body.contains(area);
+  }
   function rememberViewportSize() {
     state.viewportWidth = area.clientWidth;
     state.viewportHeight = area.clientHeight;
@@ -244,6 +251,7 @@ def get_viewport_matrix_js() -> str:
     return clampK(Math.min(availW / WORLD_W, availH / WORLD_H));
   }
   function fitView() {
+    if (topologyDetached()) return;
     var kFit = computeFit();
     if (kFit === null) return;
     state.kFit = kFit;
@@ -255,6 +263,7 @@ def get_viewport_matrix_js() -> str:
     apply();
   }
   function zoomAt(px, py, kNew) {
+    if (topologyDetached()) return;
     if (!stateIsFinite() || !Number.isFinite(kNew)) { fitView(); return; }
     kNew = clampK(kNew);
     state.tx = px - (kNew / state.k) * (px - state.tx);
@@ -267,6 +276,7 @@ def get_viewport_matrix_js() -> str:
     zoomAt(area.clientWidth / 2, area.clientHeight / 2, state.k * factor);
   }
   function centerView() {
+    if (topologyDetached()) return;
     state.tx = (area.clientWidth - WORLD_W * state.k) / 2;
     state.ty = (area.clientHeight - WORLD_H * state.k) / 2;
     state.centerNodeId = null;
@@ -279,6 +289,7 @@ def get_viewport_matrix_js() -> str:
       Math.abs(state.k - state.kFit) < 1e-9;
   }
   function centerNode(nodeId) {
+    if (topologyDetached()) return false;
     var element = content.querySelector('[data-node="' + nodeId + '"], [data-block="' + nodeId + '"]');
     if (!element) return false;
     var wx = element.offsetLeft + element.offsetWidth / 2;
@@ -290,6 +301,7 @@ def get_viewport_matrix_js() -> str:
     return true;
   }
   function handleResize() {
+    if (topologyDetached()) return;
     var wasFit = isAtFit();
     var center = worldCenterFromViewport(state.viewportWidth, state.viewportHeight);
     var nextFit = computeFit();

@@ -106,6 +106,25 @@ def test_layout_js_uses_viewport_module_and_drops_css_var_chain():
     assert "updateTopologyScaleFrame" not in js
 
 
+def test_viewport_actions_noop_when_topology_area_detached():
+    """P3-8：轴详图模式下旧闭包持有 detach 的 area；动作前实时核对，缺失即 no-op。
+
+    否则 +/- 经旧闭包以 clientWidth=0 改共享 window.__epsViewport 矩阵，
+    返回拓扑后视口与离开时不一致。
+    """
+    js = get_viewport_matrix_js()
+
+    assert "function topologyDetached()" in js
+    assert "document.querySelector('.topology-scroll-area')" in js
+    assert "document.body.contains(area)" in js
+    # 每个改矩阵的动作入口都必须先经 topologyDetached 守卫
+    assert js.count("if (topologyDetached())") >= 5
+    for fn in ("function fitView()", "function zoomAt(", "function centerView()",
+               "function centerNode(", "function handleResize()"):
+        body = js.split(fn, 1)[1].split("function ", 1)[0]
+        assert "if (topologyDetached())" in body, fn
+
+
 def test_viewport_binds_fit_key_with_input_bypass():
     js = get_viewport_matrix_js()
 
