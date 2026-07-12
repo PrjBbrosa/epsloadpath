@@ -20,10 +20,11 @@
 - Sweep 继续使用既有手写 SVG。仅相同 `param_path` 且可见的 run 可叠加；每个输出字段独立小图，避免混用横坐标。
 - `.epsmodel` v1 的 `scene` 只作前向兼容占位，但仍通过 `scene_from_json` 严格解析并与内置 scene 全等比较。所有 cases 在任何状态写入前完成 schema 校验，active case 预求解成功后才原子提交。
 - 覆盖已有 cases 时使用 `ui.dialog` 明确确认；损坏、scene 不一致、非 active case 非法或 active 求解失败均保留原计算/工况状态，并显示失败信息。
+- `BearingSpec.designation` 只接受本地参数库已知型号；展示层仍对历史或绕过 schema 的未知型号降级为带 `BRG` 来源的“不可识别型号”警告，避免页面渲染中断。
 
 ## Verification
 
-- 全量回归：`PYTHONPATH=src /Users/donghang/Documents/Codex/EPSloadPath/.venv/bin/python -m pytest -q` → `338 passed`。
+- 全量回归：`PYTHONPATH=src /Users/donghang/Documents/Codex/EPSloadPath/.venv/bin/python -m pytest -q` → `341 passed`。
 - 静态检查：`git diff --check` 通过。
 - 浏览器冒烟（NiceGUI 本地服务 + headed Playwright）：
   - 保存「基准」→ 修改扭矩→保存「高载」→ A/B 对比：顶栏徽标、画布 `A → B (Δ%)` 指标与实时 B 工作副本均正确；删除对比端点后自动退出。
