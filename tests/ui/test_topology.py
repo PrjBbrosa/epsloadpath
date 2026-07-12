@@ -320,3 +320,46 @@ def test_metric_values_use_thousands_separator():
     assert "2,985.6" in html   # ≥100 → 千分位 + 1 位小数
     assert "5,554.2" in html
     assert "87.50" in html     # <100 → 2 位小数
+
+
+def test_connections_generated_from_scene_edges():
+    """连线由 scene 边生成：18 条线、9 箭头，端点与批次1基准一致。"""
+    from epsloadpath.ui.topology import _render_connections
+    from epsloadpath.ui.topology_model import anchor, get_dual_pinion_scene
+
+    html = _render_connections()
+    lines = re.findall(
+        r'<line data-edge-id="([^"]+)" x1="([\d.]+)" y1="([\d.]+)" '
+        r'x2="([\d.]+)" y2="([\d.]+)"[^>]*/>',
+        html,
+    )
+    assert len(lines) == 18
+    assert html.count('marker-end="url(#load-arrow)"') == 9
+
+    scene = get_dual_pinion_scene()
+    rendered = {
+        edge_id: tuple(float(value) for value in (x1, y1, x2, y2))
+        for edge_id, x1, y1, x2, y2 in lines
+    }
+    assert len(rendered) == 18
+    expected = {}
+    for edge in scene.edges:
+        x1, y1 = anchor(scene, edge.source)
+        x2, y2 = anchor(scene, edge.target)
+        expected[edge.id] = (x1, y1, x2, y2)
+    assert rendered == expected
+
+
+def test_topology_module_has_no_layout_constants_left():
+    """坐标常量区已删净，坐标唯一来源是 scene。"""
+    import epsloadpath.ui.topology as topology
+
+    for name in (
+        "_INPUT_SHAFT",
+        "_WORM_SHAFT",
+        "_RACK",
+        "_TIE_ROD_L",
+        "_PRELOAD_L",
+        "_BRG_WORM_R",
+    ):
+        assert not hasattr(topology, name), name
