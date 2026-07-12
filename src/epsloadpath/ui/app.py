@@ -1378,7 +1378,9 @@ def main(*, native: bool = False) -> None:
                     _, _, result_a_input, result_a = _solve_form_snapshot(
                         state.cases[case_a], fallback_extras=state.extras
                     )
-                except (ValidationError, ValueError) as exc:
+                except Exception as exc:
+                    # 宽捕获对齐其他求解入口：UnsupportedConfigurationError 等
+                    # 非 ValueError 异常也需保留原状态并显示错误横幅，不得逃逸回调
                     state_holder["state"] = replace(
                         state,
                         error_message=f"进入对比失败：{exc}",

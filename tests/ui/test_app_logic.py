@@ -180,6 +180,33 @@ def test_can_save_current_case_ignores_residual_error_banner():
     assert app_module.can_save_current_case(no_result) is False
 
 
+def test_solve_snapshot_negative_torque_raises_non_valueerror():
+    """P2-3 复现：负扭矩抛 UnsupportedConfigurationError，且非 ValueError。
+
+    窄捕获 (ValidationError, ValueError) 会漏掉此异常，故对比 A 端点求解
+    必须宽捕获。此测试锁定复现前提。
+    """
+    from epsloadpath.core.errors import UnsupportedConfigurationError
+
+    state = build_initial_state()
+    form = deepcopy(state.form_data)
+    form["worm_mesh"]["torque_input_Nm"] = -50.0
+    import pytest
+
+    with pytest.raises(UnsupportedConfigurationError) as excinfo:
+        app_module._solve_form_snapshot(form, fallback_extras=state.extras)
+    assert not isinstance(excinfo.value, ValueError)
+
+
+def test_enter_compare_a_solve_uses_broad_exception_catch():
+    """P2-3：对比 A 端点求解须宽捕获，避免非 ValueError 异常逃逸回调。"""
+    source = inspect.getsource(app_module.main)
+    marker = source.split("_, _, result_a_input, result_a = _solve_form_snapshot", 1)[1]
+    head = marker.split("else:", 1)[0]
+    assert "except Exception as exc:" in head
+    assert "except (ValidationError, ValueError)" not in head
+
+
 def test_reset_preserves_named_cases_but_clears_case_context():
     state = build_initial_state()
     state.cases = save_case({}, "基准", state.form_data)
