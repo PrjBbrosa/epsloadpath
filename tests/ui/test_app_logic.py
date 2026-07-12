@@ -344,6 +344,41 @@ def test_import_model_clears_sweep_runs_for_cross_model_isolation():
     assert "sweep_run_seq=0" in import_src
 
 
+def test_save_case_refreshes_compare_a_cache_on_overwrite():
+    """P3-4：覆盖保存命中对比 A 端点时同步刷新 A 缓存。"""
+    source = inspect.getsource(app_module.main)
+    save_src = source.split("def on_save_case", 1)[1].split("def on_load_case", 1)[0]
+    assert "saved_name == candidate.compare.case_a" in save_src
+    assert "compare_input_a = candidate.dual_input_data" in save_src
+    assert "compare_result_a = candidate.dual_result" in save_src
+
+
+def test_load_case_clears_residual_compare_cache():
+    """P3-5：退出对比时成组清理 A 缓存，对齐 on_exit_compare/on_delete_case。"""
+    source = inspect.getsource(app_module.main)
+    load_src = source.split("def on_load_case", 1)[1].split("def on_delete_case", 1)[0]
+    assert "compare=None" in load_src
+    assert "compare_input_a=None" in load_src
+    assert "compare_result_a=None" in load_src
+
+
+def test_save_case_confirms_before_overwriting_same_name():
+    """P3-6：同名工况保存弹确认对话框，风格对齐载入模型覆盖确认。"""
+    dock = inspect.getsource(app_module._render_dock)
+    assert "case_overwrite_dialog" in dock
+    assert "同名工况已存在" in dock
+    assert "覆盖保存" in dock
+    assert "name in state.cases" in dock
+    assert "_on_save_case_click" in dock
+
+
+def test_case_list_wrapper_uses_real_element_not_orphan_html_tags():
+    """P3-7：工况列表用真实 ui.element 包裹，删除无效的独立开/闭标签对。"""
+    dock = inspect.getsource(app_module._render_dock)
+    assert 'ui.element("div").classes("case-list")' in dock
+    assert "ui.html('<div class=\"case-list\">')" not in dock
+
+
 def test_sweep_render_uses_injected_state_callback_not_page_locals():
     source = inspect.getsource(app_module._render_dock)
 

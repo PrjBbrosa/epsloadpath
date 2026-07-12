@@ -1329,10 +1329,19 @@ def main(*, native: bool = False) -> None:
                 )
                 render.refresh()
                 return
+            # 覆盖保存命中当前对比的 A 端点时，用本次求解结果同步刷新 A 缓存，
+            # 避免拓扑/摘要仍显示旧 A 快照（candidate 已持有有效解，无需重算）。
+            compare_input_a = candidate.compare_input_a
+            compare_result_a = candidate.compare_result_a
+            if candidate.compare is not None and saved_name == candidate.compare.case_a:
+                compare_input_a = candidate.dual_input_data
+                compare_result_a = candidate.dual_result
             state_holder["state"] = replace(
                 candidate,
                 cases=save_case(candidate.cases, saved_name, candidate.form_data),
                 active_case_name=saved_name,
+                compare_input_a=compare_input_a,
+                compare_result_a=compare_result_a,
             )
             render.refresh()
 
@@ -1350,7 +1359,14 @@ def main(*, native: bool = False) -> None:
                     status_text="工况载入失败",
                 )
             else:
-                state_holder["state"] = replace(candidate, active_case_name=name, compare=None)
+                # 退出对比时成组清理 A 缓存，对齐 on_exit_compare / on_delete_case。
+                state_holder["state"] = replace(
+                    candidate,
+                    active_case_name=name,
+                    compare=None,
+                    compare_input_a=None,
+                    compare_result_a=None,
+                )
             render.refresh()
 
         def on_delete_case(name: str) -> None:
@@ -1920,26 +1936,49 @@ def _render_dock(
             with ui.element("div").classes("dock-panel").props("data-dock-panel=cases"):
                 ui.html('<div class="subgroup-title">Cases</div>')
                 case_name = ui.input(label="工况名称").props("outlined dense")
-                ui.button(
-                    "保存当前工况",
-                    on_click=lambda: on_save_case(str(case_name.value or "")),
-                ).props("dense size=sm color=red-8")
+
+                # 同名工况覆盖确认，风格对齐「载入模型覆盖确认」对话框
+                pending_case: dict[str, str] = {}
+
+                def _apply_pending_case() -> None:
+                    name = pending_case.pop("name", None)
+                    case_overwrite_dialog.close()
+                    if name is not None:
+                        on_save_case(name)
+
+                with ui.dialog() as case_overwrite_dialog, ui.card():
+                    ui.label("同名工况已存在，覆盖将替换原有快照，是否继续？")
+                    with ui.row():
+                        ui.button("取消", on_click=case_overwrite_dialog.close).props("outline dense color=grey-8")
+                        ui.button("覆盖保存", on_click=_apply_pending_case).props("dense color=red-8")
+
+                def _on_save_case_click() -> None:
+                    name = str(case_name.value or "").strip()
+                    if not name:
+                        return
+                    if name in state.cases:
+                        # 已有同名工况：先确认再覆盖，避免静默替换
+                        pending_case["name"] = name
+                        case_overwrite_dialog.open()
+                    else:
+                        on_save_case(name)
+
+                ui.button("保存当前工况", on_click=_on_save_case_click).props("dense size=sm color=red-8")
                 if not state.cases:
                     ui.html('<div class="dock-status">尚未保存命名工况。</div>')
                 else:
                     names = list(state.cases)
-                    ui.html('<div class="case-list">')
-                    for name in names:
-                        with ui.element("div").classes("case-row"):
-                            marker = " · 当前" if state.active_case_name == name else ""
-                            ui.label(f"{name}{marker}").classes("case-name")
-                            ui.button("载入", on_click=lambda _, item=name: on_load_case(item)).props(
-                                "flat dense size=sm color=grey-8"
-                            )
-                            ui.button("删除", on_click=lambda _, item=name: on_delete_case(item)).props(
-                                "flat dense size=sm color=red-8"
-                            )
-                    ui.html("</div>")
+                    with ui.element("div").classes("case-list"):
+                        for name in names:
+                            with ui.element("div").classes("case-row"):
+                                marker = " · 当前" if state.active_case_name == name else ""
+                                ui.label(f"{name}{marker}").classes("case-name")
+                                ui.button("载入", on_click=lambda _, item=name: on_load_case(item)).props(
+                                    "flat dense size=sm color=grey-8"
+                                )
+                                ui.button("删除", on_click=lambda _, item=name: on_delete_case(item)).props(
+                                    "flat dense size=sm color=red-8"
+                                )
                     if state.compare is None:
                         default_a = names[0]
                         default_b = names[1] if len(names) > 1 else names[0]
