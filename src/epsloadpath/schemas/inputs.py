@@ -5,6 +5,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from epsloadpath.data.bearings.loader import bearing_designation_exists
+
 
 class SupportArrangement(StrEnum):
     """两轴承支承布置。"""
@@ -24,6 +26,19 @@ class BearingSpec(BaseModel):
     name: str
     position_x_mm: float
     designation: str | None = None
+
+    @field_validator("designation")
+    @classmethod
+    def validate_designation(cls, value: str | None) -> str | None:
+        """仅接受本地参数库中可求解的轴承型号。"""
+        if value is None:
+            return None
+        designation = value.strip()
+        if not designation:
+            return None
+        if not bearing_designation_exists(designation):
+            raise ValueError(f"轴承型号 {designation!r} 不存在于参数库")
+        return designation
 
 
 class ShaftLoad(BaseModel):

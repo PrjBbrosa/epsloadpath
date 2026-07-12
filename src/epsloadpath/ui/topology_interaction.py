@@ -437,7 +437,17 @@ def build_bearing_check_results(
         if speed_source is not None:
             speed_block, speed_port = speed_source
             bearing_inputs["speed_rpm"] = block_results[speed_block].outputs[speed_port]
-        checks[node_id] = block.calculate(bearing_inputs)
+        try:
+            checks[node_id] = block.calculate(bearing_inputs)
+        except FileNotFoundError:
+            # 防御历史文件、外部导入或绕过 Pydantic 直接赋值的未知型号，避免展示层 500。
+            checks[node_id] = BlockResult(
+                outputs={
+                    "checks": {
+                        "warnings": [f"轴承型号 {spec.designation!r} 不可识别，已跳过轴承校核"],
+                    },
+                }
+            )
     return checks
 
 
@@ -576,7 +586,7 @@ def _build_dual_reaction_detail_model(
     bearing_result = build_bearing_check_results(input_data, result).get(block_id)
     output_rows: list[DrawerOutputRow] = []
     warnings: list[str] = []
-    if bearing_result is not None:
+    if bearing_result is not None and "S0" in bearing_result.outputs:
         s0 = bearing_result.outputs["S0"]
         output_rows.append(DrawerOutputRow(label="S0", value_text=f"{s0:,.2f}"))
         l10h = bearing_result.outputs["L10h"]
@@ -589,6 +599,12 @@ def _build_dual_reaction_detail_model(
         else:
             l10h_text = f"{l10h:,.1f} h"
         output_rows.append(DrawerOutputRow(label="L10h", value_text=l10h_text))
+        check_outputs = bearing_result.outputs.get("checks")
+        if isinstance(check_outputs, dict):
+            raw_warnings = check_outputs.get("warnings", [])
+            if isinstance(raw_warnings, list):
+                warnings = [str(warning) for warning in raw_warnings]
+    elif bearing_result is not None:
         check_outputs = bearing_result.outputs.get("checks")
         if isinstance(check_outputs, dict):
             raw_warnings = check_outputs.get("warnings", [])

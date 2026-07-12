@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from epsloadpath.assemblies.sweep import extract_watch_value
 from epsloadpath.assemblies.stage1 import calculate_stage1_assembly
 from epsloadpath.schemas.inputs import SupportArrangement
@@ -91,6 +93,41 @@ def test_diagnostics_uses_explicit_bearing_source_label(minimal_dual_pinion_inpu
 
     assert any(entry.source_label == "BRG·L" for entry in entries)
     assert all("worm" not in entry.source_label.lower() for entry in entries)
+
+
+def test_bearing_spec_rejects_unknown_designation_at_input_boundary():
+    from epsloadpath.schemas.inputs import BearingSpec
+
+    with pytest.raises(ValueError, match="轴承型号 .*参数库"):
+        BearingSpec(name="未知", position_x_mm=0.0, designation="NOT_A_BEARING")
+
+
+def test_unknown_bearing_designation_degrades_to_diagnostics_without_raising(minimal_dual_pinion_input):
+    """历史或绕过 schema 的未知型号只能产生可见诊断，不能打断页面渲染。"""
+    from epsloadpath.ui.topology_interaction import (
+        build_block_warning_flags,
+        build_dual_detail_model,
+        build_diagnostics_model,
+        build_dual_pinion_result,
+    )
+
+    data = minimal_dual_pinion_input.model_copy(deep=True)
+    data.worm_support.left_bearing.designation = "NOT_A_BEARING"
+    result = build_dual_pinion_result(data)
+
+    flags = build_block_warning_flags(data, result)
+    entries = build_diagnostics_model(data, result)
+    bearing_detail = build_dual_detail_model("brg_worm_L", data, result)
+
+    assert flags["worm_shaft"] is True
+    assert any(
+        entry.block_id == "worm_shaft"
+        and entry.source_label == "BRG·L"
+        and "不可识别" in entry.message
+        for entry in entries
+    )
+    assert bearing_detail is not None
+    assert any("不可识别" in warning for warning in bearing_detail.check_warnings)
 
 
 def test_summary_model_one_entry_per_compute_block(minimal_dual_pinion_input):

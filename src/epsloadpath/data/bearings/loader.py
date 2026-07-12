@@ -8,11 +8,16 @@ from epsloadpath.schemas.bearing_data import BearingData
 _DATA_DIR = Path(__file__).parent
 
 
+def bearing_designation_exists(designation: str) -> bool:
+    """返回型号是否存在于受版本管理的本地轴承参数库。"""
+    return bool(designation) and (_DATA_DIR / f"{designation}.json").is_file()
+
+
 @lru_cache(maxsize=None)
 def load_bearing(designation: str) -> BearingData:
     """按型号读取轴承数据。"""
     path = _DATA_DIR / f"{designation}.json"
-    if not path.exists():
+    if not bearing_designation_exists(designation):
         raise FileNotFoundError(f"未找到轴承型号: {designation}")
     return BearingData.model_validate_json(path.read_text(encoding="utf-8"))
 
