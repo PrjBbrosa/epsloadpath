@@ -273,6 +273,77 @@ def test_sweep_panel_has_csv_export():
     assert "sweep_runs_to_csv" in source
 
 
+def test_workbench_state_carries_sweep_seq_status_and_selected_param():
+    """P3-1/2/3a：WorkbenchState 增加会话级扫描编号、状态文案、选中参数字段。"""
+    state = build_initial_state()
+    assert state.sweep_run_seq == 0
+    assert state.sweep_status_text == ""
+    assert state.sweep_selected_param == ""
+
+
+def test_sweep_seq_and_status_preserved_on_recalc_but_cleared_on_reset():
+    """P3-1/2：扫描编号与状态文案跨重算保留、会话内单调；恢复示例时复位。"""
+    from dataclasses import replace
+
+    state = build_initial_state()
+    state = replace(state, sweep_run_seq=3, sweep_status_text="已完成 x 扫描，共 7 点。",
+                    sweep_selected_param="motor.torque_input_Nm")
+
+    recalculated = recalculate_from_form_data(deepcopy(state.form_data), state)
+    assert recalculated.sweep_run_seq == 3
+    assert recalculated.sweep_status_text == "已完成 x 扫描，共 7 点。"
+    assert recalculated.sweep_selected_param == "motor.torque_input_Nm"
+
+    reset = reset_to_default_state(recalculated)
+    assert reset.sweep_run_seq == 0
+    assert reset.sweep_status_text == ""
+    assert reset.sweep_selected_param == ""
+
+
+def test_on_add_sweep_run_uses_monotonic_seq_not_run_count():
+    """P3-1：编号取会话单调 sweep_run_seq，删除历史 run 后不与既存 run 重名。
+
+    旧实现 `len(runs)+1` 在删除后会复用序号造成重名，CSV 行归属无法区分。
+    """
+    source = inspect.getsource(app_module.main)
+    add_src = source.split("def on_add_sweep_run", 1)[1].split("def on_select_sweep_param", 1)[0]
+    assert "sweep_run_seq + 1" in add_src
+    assert "state.sweep_run_seq + 1}" in add_src or "next_seq}" in add_src
+    # 旧的按当前 run 数编号已彻底移除
+    assert "len(state.sweep_runs) + 1" not in inspect.getsource(app_module._render_dock)
+    assert "len(state.sweep_runs) + 1" not in source
+
+
+def test_on_add_sweep_run_writes_success_status_into_state():
+    """P3-2：成功文案写入 sweep_status_text 由 dock 在 refresh 后渲染，不再丢失。"""
+    source = inspect.getsource(app_module.main)
+    add_src = source.split("def on_add_sweep_run", 1)[1].split("def on_select_sweep_param", 1)[0]
+    assert "sweep_status_text=" in add_src
+    assert "已完成" in add_src and "共" in add_src
+    dock = inspect.getsource(app_module._render_dock)
+    sweep_panel = dock.split("data-dock-panel=sweep", 1)[1].split("data-dock-panel=cases", 1)[0]
+    assert "ui.label(state.sweep_status_text)" in sweep_panel
+    assert 'status = ui.label("")' not in sweep_panel
+
+
+def test_sweep_param_select_has_on_change_and_state_backed_selection():
+    """P3-3a：扫描参数下拉加 on_change，切换即时刷新小图与叠加标注。"""
+    dock = inspect.getsource(app_module._render_dock)
+    assert "on_select_sweep_param" in dock
+    assert "on_change=lambda event: on_select_sweep_param" in dock
+    assert "state.sweep_selected_param if state.sweep_selected_param in labels" in dock
+    main_src = inspect.getsource(app_module.main)
+    assert "def on_select_sweep_param" in main_src
+
+
+def test_import_model_clears_sweep_runs_for_cross_model_isolation():
+    """P3-3b：载入 .epsmodel 清空历史扫描曲线，跨模型不可叠加。"""
+    source = inspect.getsource(app_module.main)
+    import_src = source.split("def on_import_model", 1)[1].split("def on_model_error", 1)[0]
+    assert "sweep_runs=[]" in import_src
+    assert "sweep_run_seq=0" in import_src
+
+
 def test_sweep_render_uses_injected_state_callback_not_page_locals():
     source = inspect.getsource(app_module._render_dock)
 

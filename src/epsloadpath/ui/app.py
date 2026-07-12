@@ -879,6 +879,9 @@ class WorkbenchState:
     compare_input_a: DualPinionInput | None = None
     compare_result_a: DualPinionResult | None = None
     sweep_runs: list[SweepRun] = field(default_factory=list)
+    sweep_run_seq: int = 0
+    sweep_status_text: str = ""
+    sweep_selected_param: str = ""
 
 
 def build_initial_state() -> WorkbenchState:
@@ -1180,6 +1183,11 @@ def _build_computed_state(
             None if clear_case_context or previous_state is None else previous_state.compare_result_a
         ),
         sweep_runs=[] if clear_case_context or previous_state is None else list(previous_state.sweep_runs),
+        sweep_run_seq=0 if clear_case_context or previous_state is None else previous_state.sweep_run_seq,
+        sweep_status_text="" if clear_case_context or previous_state is None else previous_state.sweep_status_text,
+        sweep_selected_param=(
+            "" if clear_case_context or previous_state is None else previous_state.sweep_selected_param
+        ),
     )
 
 
@@ -1207,6 +1215,9 @@ def _preserve_last_success_state(
         compare_input_a=previous_state.compare_input_a,
         compare_result_a=previous_state.compare_result_a,
         sweep_runs=list(previous_state.sweep_runs),
+        sweep_run_seq=previous_state.sweep_run_seq,
+        sweep_status_text=previous_state.sweep_status_text,
+        sweep_selected_param=previous_state.sweep_selected_param,
     )
 
 
@@ -1428,9 +1439,31 @@ def main(*, native: bool = False) -> None:
             render.refresh()
 
         def on_add_sweep_run(run: SweepRun) -> None:
-            """追加扫描记录并刷新 dock，保留既有历史曲线。"""
+            """追加扫描记录并刷新 dock，保留既有历史曲线。
+
+            记录编号取会话内单调递增的 ``sweep_run_seq``（而非 ``len(runs)+1``），
+            删除历史 run 后新 run 不会与既存 run 重名。成功文案写入
+            ``sweep_status_text``，由 dock 在 refresh 后渲染显示（旧实现在 refresh
+            前对已 detach 的 label 调用 set_text，成功提示永不出现）。
+            """
             state = state_holder["state"]
-            state_holder["state"] = replace(state, sweep_runs=[*state.sweep_runs, run])
+            next_seq = state.sweep_run_seq + 1
+            labeled_run = replace(run, label=f"{run.param_path} · {next_seq}")
+            state_holder["state"] = replace(
+                state,
+                sweep_runs=[*state.sweep_runs, labeled_run],
+                sweep_run_seq=next_seq,
+                sweep_status_text=f"已完成 {run.param_path} 扫描，共 {len(run.df)} 点。",
+                sweep_selected_param=run.param_path,
+            )
+            render.refresh()
+
+        def on_select_sweep_param(param_label: str) -> None:
+            """切换扫描参数：记入 state 并刷新小图区与叠加标注。"""
+            state = state_holder["state"]
+            if param_label == state.sweep_selected_param:
+                return
+            state_holder["state"] = replace(state, sweep_selected_param=param_label)
             render.refresh()
 
         def on_import_model(cases: dict[str, dict[str, Any]], active_case: str) -> None:
@@ -1444,6 +1477,9 @@ def main(*, native: bool = False) -> None:
                     status_text="模型载入失败",
                 )
             else:
+                # 跨模型曲线叠加没有物理意义：载入新模型时清空历史扫描 run，
+                # 并复位扫描编号/选中参数，附状态文案说明已清空。
+                had_runs = bool(state.sweep_runs)
                 state_holder["state"] = replace(
                     candidate,
                     cases=deepcopy(cases),
@@ -1452,6 +1488,10 @@ def main(*, native: bool = False) -> None:
                     compare_input_a=None,
                     compare_result_a=None,
                     status_text=f"已载入模型：{active_case}",
+                    sweep_runs=[],
+                    sweep_run_seq=0,
+                    sweep_selected_param="",
+                    sweep_status_text="已清空历史扫描曲线（跨模型不可叠加）。" if had_runs else "",
                 )
             render.refresh()
 
@@ -1560,6 +1600,7 @@ def main(*, native: bool = False) -> None:
                         on_set_sweep_run_visible,
                         on_delete_sweep_run,
                         on_add_sweep_run,
+                        on_select_sweep_param,
                         on_import_model,
                         on_model_error,
                     )
@@ -1593,6 +1634,7 @@ def render_workbench(
     on_set_sweep_run_visible: Callable[[str, bool], None],
     on_delete_sweep_run: Callable[[str], None],
     on_add_sweep_run: Callable[[SweepRun], None],
+    on_select_sweep_param: Callable[[str], None],
     on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
     on_model_error: Callable[[str], None],
 ) -> None:
@@ -1628,6 +1670,7 @@ def render_workbench(
         on_delete_sweep_run,
         on_select_block,
         on_add_sweep_run,
+        on_select_sweep_param,
         on_import_model,
         on_model_error,
     )
@@ -1746,6 +1789,7 @@ def _render_dock(
     on_delete_sweep_run: Callable[[str], None],
     on_select_block: Callable[[str], None],
     on_add_sweep_run: Callable[[SweepRun], None],
+    on_select_sweep_param: Callable[[str], None],
     on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
     on_model_error: Callable[[str], None],
 ) -> None:
@@ -1785,15 +1829,25 @@ def _render_dock(
                 else:
                     labels = [option["label"] for option in options]
                     last_path = state.sweep_runs[-1].param_path if state.sweep_runs else ""
-                    selected_label = next(
+                    default_label = next(
                         (option["label"] for option in options if option["label"] == last_path),
                         labels[0],
                     )
-                    selected_param = ui.select(labels, value=selected_label, label="扫描参数").props("outlined dense")
+                    # 优先沿用 state 中记录的用户选择，切换参数后小图与叠加标注即时更新
+                    selected_label = (
+                        state.sweep_selected_param if state.sweep_selected_param in labels else default_label
+                    )
+                    selected_param = ui.select(
+                        labels,
+                        value=selected_label,
+                        label="扫描参数",
+                        on_change=lambda event: on_select_sweep_param(str(event.value or "")),
+                    ).props("outlined dense")
                     with ui.element("div").classes("sweep-canvas-frame"):
                         initial_chart = render_sweep_runs_chart_html(state.sweep_runs, selected_label)
                         chart_box = ui.html(initial_chart).classes("sweep-chart")
-                    status = ui.label("").classes("dock-status")
+                    # 成功文案由 state 携带并在 refresh 后于此渲染；失败文案仍走 status.set_text
+                    status = ui.label(state.sweep_status_text).classes("dock-status")
 
                     def _run_sweep() -> None:
                         chosen = next((option for option in options if option["label"] == selected_param.value), None)
@@ -1819,12 +1873,13 @@ def _render_dock(
                         )
                         df, status_text = _run_sweep_safely(graph_factory, config, chosen["label"])
                         if df is not None:
+                            # 编号由 on_add_sweep_run 用会话单调序号统一赋予，此处仅占位
                             run = SweepRun(
                                 id=uuid4().hex,
                                 target_block=chosen["block_id"],
                                 target_param=chosen["param"],
                                 param_path=chosen["label"],
-                                label=f"{chosen['label']} · {len(state.sweep_runs) + 1}",
+                                label=chosen["label"],
                                 df=df,
                             )
                             on_add_sweep_run(run)
