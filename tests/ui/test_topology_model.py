@@ -136,3 +136,26 @@ def test_validate_scene_rejects_duplicate_node_and_dangling_edge():
 def test_validate_scene_rejects_invalid_domain_values(mutator, message):
     with pytest.raises(SceneError, match=message):
         validate_scene(mutator(_mini_scene()))
+
+
+def test_scene_json_round_trip_lossless():
+    from epsloadpath.ui.topology_model import scene_from_json, scene_to_json
+
+    scene = _mini_scene()
+    restored = scene_from_json(scene_to_json(scene))
+    assert restored == scene
+
+
+def test_scene_from_json_rejects_bad_version_and_broken_payload():
+    import json
+
+    from epsloadpath.ui.topology_model import scene_from_json, scene_to_json
+
+    good = json.loads(scene_to_json(_mini_scene()))
+    good["version"] = 999
+    with pytest.raises(SceneError):
+        scene_from_json(json.dumps(good))
+    with pytest.raises(SceneError):
+        scene_from_json("{not json")
+    with pytest.raises(SceneError):
+        scene_from_json(json.dumps({"version": 1}))

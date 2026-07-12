@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import math
 
 
@@ -178,3 +179,115 @@ def anchor(scene: TopologyScene, port_id: str) -> tuple[float, float]:
     if port.side == "bottom":
         return (node.x + port.offset * node.width, node.y + node.height)
     raise SceneError(f"端口 {port_id} 的 side 非法: {port.side}")
+
+
+SCENE_JSON_VERSION = 1
+
+
+def scene_to_json(scene: TopologyScene) -> str:
+    """场景序列化为 JSON，携带版本字段以支持后续兼容策略。"""
+    validate_scene(scene)
+    payload = {
+        "version": SCENE_JSON_VERSION,
+        "world": {"width": scene.world_width, "height": scene.world_height},
+        "nodes": [
+            {
+                "id": node.id,
+                "kind": node.kind,
+                "x": node.x,
+                "y": node.y,
+                "width": node.width,
+                "height": node.height,
+                "label_cn": node.label_cn,
+                "label_en": node.label_en,
+                "block_id": node.block_id,
+                "vertical": node.vertical,
+                "ports": [
+                    {
+                        "id": port.id,
+                        "side": port.side,
+                        "offset": port.offset,
+                        "kind": port.kind,
+                    }
+                    for port in node.ports
+                ],
+            }
+            for node in scene.nodes
+        ],
+        "edges": [
+            {
+                "id": edge.id,
+                "source": edge.source,
+                "target": edge.target,
+                "kind": edge.kind,
+            }
+            for edge in scene.edges
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+
+
+def scene_from_json(text: str) -> TopologyScene:
+    """从 JSON 恢复场景；版本、结构或领域约束非法均抛出 ``SceneError``。"""
+    if not isinstance(text, str):
+        raise SceneError("场景 JSON 必须是字符串")
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SceneError(f"场景 JSON 解析失败: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise SceneError("场景 JSON 根节点必须是对象")
+    version = payload.get("version")
+    if type(version) is not int or version != SCENE_JSON_VERSION:
+        raise SceneError(f"场景 JSON 版本不受支持: {version!r}")
+    try:
+        world = payload["world"]
+        raw_nodes = payload["nodes"]
+        raw_edges = payload["edges"]
+        if not isinstance(world, dict):
+            raise TypeError("world 必须是对象")
+        if not isinstance(raw_nodes, list) or not isinstance(raw_edges, list):
+            raise TypeError("nodes/edges 必须是数组")
+        nodes = tuple(
+            NodeSpec(
+                id=node["id"],
+                kind=node["kind"],
+                x=node["x"],
+                y=node["y"],
+                width=node["width"],
+                height=node["height"],
+                label_cn=node["label_cn"],
+                label_en=node.get("label_en", ""),
+                block_id=node.get("block_id"),
+                vertical=node.get("vertical", False),
+                ports=tuple(
+                    PortSpec(
+                        id=port["id"],
+                        side=port["side"],
+                        offset=port["offset"],
+                        kind=port["kind"],
+                    )
+                    for port in node.get("ports", [])
+                ),
+            )
+            for node in raw_nodes
+        )
+        edges = tuple(
+            EdgeSpec(
+                id=edge["id"],
+                source=edge["source"],
+                target=edge["target"],
+                kind=edge["kind"],
+            )
+            for edge in raw_edges
+        )
+        scene = TopologyScene(
+            nodes=nodes,
+            edges=edges,
+            world_width=world["width"],
+            world_height=world["height"],
+        )
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise SceneError(f"场景 JSON 结构不完整: {exc}") from exc
+    validate_scene(scene)
+    return scene
