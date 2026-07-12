@@ -21,6 +21,7 @@ from epsloadpath.schemas.inputs import (
     SupportArrangement,
 )
 from epsloadpath.ui.block_form_map import blocks_for_form_group, form_group_for_block
+from epsloadpath.ui.case_store import CompareState
 from epsloadpath.ui.export import export_block_json, export_block_markdown, export_watch_csv
 from epsloadpath.ui.module_tree import build_module_tree_html
 from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
@@ -863,6 +864,9 @@ class WorkbenchState:
     selection: TopologySelectionState = field(default_factory=TopologySelectionState)
     watch_state: WatchPanelState = field(default_factory=WatchPanelState)
     solved_form_snapshot: dict[str, Any] | None = None
+    cases: dict[str, dict[str, Any]] = field(default_factory=dict)
+    active_case_name: str | None = None
+    compare: CompareState | None = None
 
 
 def build_initial_state() -> WorkbenchState:
@@ -926,6 +930,7 @@ def reset_to_default_state(previous_state: WorkbenchState | None = None) -> Work
         status_text="示例参数",
         previous_state=previous_state,
         clear_selection=True,
+        clear_case_context=True,
     )
 
 
@@ -1059,6 +1064,7 @@ def _build_computed_state(
     status_text: str,
     previous_state: WorkbenchState | None = None,
     clear_selection: bool = False,
+    clear_case_context: bool = False,
 ) -> WorkbenchState:
     dual_input_data = build_dual_pinion_input(input_data, extras)
     dual_result = build_dual_pinion_result(dual_input_data)
@@ -1083,6 +1089,11 @@ def _build_computed_state(
         selection=selection,
         watch_state=watch_state,
         solved_form_snapshot=deepcopy(form_data),
+        cases=deepcopy(previous_state.cases) if previous_state is not None else {},
+        active_case_name=(
+            None if clear_case_context or previous_state is None else previous_state.active_case_name
+        ),
+        compare=None if clear_case_context or previous_state is None else previous_state.compare,
     )
 
 
@@ -1104,6 +1115,9 @@ def _preserve_last_success_state(
         selection=previous_state.selection,
         watch_state=_clone_watch_state(previous_state.watch_state),
         solved_form_snapshot=previous_state.solved_form_snapshot,
+        cases=deepcopy(previous_state.cases),
+        active_case_name=previous_state.active_case_name,
+        compare=previous_state.compare,
     )
 
 

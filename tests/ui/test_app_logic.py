@@ -16,6 +16,7 @@ from epsloadpath.ui.app import (
     unpin_watch_item,
     recalculate_from_form_data,
 )
+from epsloadpath.ui.case_store import CompareState, save_case
 
 
 def test_watch_state_missing_value_formats_as_dash():
@@ -125,6 +126,36 @@ def test_recalculate_from_form_data_refreshes_existing_watch_values():
     next_state = recalculate_from_form_data(form_data, state)
 
     assert next_state.watch_state.current_values["motor.T"] == 7.5
+
+
+def test_recalculate_and_failure_preserve_case_context():
+    state = build_initial_state()
+    state.cases = save_case({}, "基准", state.form_data)
+    state.active_case_name = "基准"
+    state.compare = CompareState("基准", "高载")
+
+    recalculated = recalculate_from_form_data(deepcopy(state.form_data), state)
+    invalid = deepcopy(state.form_data)
+    invalid["worm_mesh"]["torque_input_Nm"] = "非法"
+    failed = recalculate_from_form_data(invalid, recalculated)
+
+    for candidate in (recalculated, failed):
+        assert set(candidate.cases) == {"基准"}
+        assert candidate.active_case_name == "基准"
+        assert candidate.compare == CompareState("基准", "高载")
+
+
+def test_reset_preserves_named_cases_but_clears_case_context():
+    state = build_initial_state()
+    state.cases = save_case({}, "基准", state.form_data)
+    state.active_case_name = "基准"
+    state.compare = CompareState("基准", "高载")
+
+    reset = reset_to_default_state(state)
+
+    assert set(reset.cases) == {"基准"}
+    assert reset.active_case_name is None
+    assert reset.compare is None
 
 
 def test_unpin_watch_item_removes_existing_watch():
