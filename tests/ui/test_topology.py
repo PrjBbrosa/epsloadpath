@@ -357,3 +357,12 @@ def test_topology_module_has_no_layout_constants_left():
         "_BRG_WORM_R",
     ):
         assert not hasattr(topology, name), name
+
+
+def test_axis_indicators_rendered_for_shafts():
+    """三根轴各有一个局部系轴向指示，单一 SVG 承载避免 marker id 重复。"""
+    html = render_topology_html({})
+
+    assert html.count('data-frame-axis="1"') == 1
+    assert html.count("data-axis-for=") == 3
+    assert "x 轴向" in html

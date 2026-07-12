@@ -234,6 +234,18 @@ def test_detail_model_input_pinion_bearing_watch_mapping(minimal_dual_pinion_inp
         assert not math.isnan(float(value))
 
 
+def test_frame_notes_attached_to_shaft_and_bearing_details(minimal_dual_pinion_input):
+    from epsloadpath.ui.topology_interaction import FRAME_NOTES
+
+    assert set(FRAME_NOTES) >= {"input_pinion_shaft", "worm_shaft", "wheel_shaft"}
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+    detail = build_dual_detail_model("worm_shaft", minimal_dual_pinion_input, result)
+
+    assert detail is not None
+    assert detail.frame_note is not None
+    assert "x=轴向" in detail.frame_note
+
+
 def test_detail_input_load_indices_are_port_local(minimal_dual_pinion_input):
     result = build_dual_pinion_result(minimal_dual_pinion_input)
 

@@ -481,6 +481,13 @@ body {
 .topology-container .topology-canvas {
   transform: none;
 }
+.detail-frame-note {
+  font-size: 10px;
+  color: #888888;
+  border-left: 2px solid #d0ccc6;
+  padding: 4px 8px;
+  margin-bottom: 8px;
+}
 .topology-toolbar {
   display: inline-flex;
   align-items: center;
@@ -1582,7 +1589,12 @@ def _render_detail_column(
             ui.html(f'<div class="section-title">{escape(detail_model.title)}</div>')
             for metric in detail_model.key_metrics:
                 with ui.element("div").classes("popup-row"):
-                    ui.html(f'<div class="popup-label">{escape(metric.label)}</div>')
+                    title = (
+                        ' title="x=轴向 / y=切向 / z=径向（该轴局部系）"'
+                        if metric.label in {"Fx", "Fy", "Fz"}
+                        else ""
+                    )
+                    ui.html(f'<div class="popup-label"{title}>{escape(metric.label)}</div>')
                     ui.html(
                         f'<div class="popup-value">{metric.raw_value:,.2f} '
                         f'<span style="color:#888;font-size:10px;">{escape(metric.unit)}</span></div>'
@@ -1615,6 +1627,8 @@ def _render_detail_content_sections(
         "</div>"
     )
     with ui.element("div").classes("rt-panel active").props("data-rt-panel=out"):
+        if detail_model.frame_note:
+            ui.html(f'<div class="detail-frame-note">{escape(detail_model.frame_note)}</div>')
         if detail_model.output_rows:
             _render_detail_output_rows(ui, detail_model.output_rows, on_pin)
         else:
@@ -1633,7 +1647,12 @@ def _render_detail_output_rows(
     """用 NiceGUI 原生按钮渲染输出行，确保 Pin 回调真实接线。"""
     for row in rows:
         with ui.element("div").classes("popup-row detail-output-row"):
-            ui.html(f'<div class="popup-label">{escape(row.label)}</div>')
+            title = (
+                ' title="x=轴向 / y=切向 / z=径向（该轴局部系）"'
+                if row.label in {"Fx", "Fy", "Fz"}
+                else ""
+            )
+            ui.html(f'<div class="popup-label"{title}>{escape(row.label)}</div>')
             ui.html(f'<div class="popup-value">{escape(row.value_text)}</div>')
             if row.watch_item is not None:
                 ui.button(

@@ -67,6 +67,12 @@ BLOCK_TITLES = {
     "rack": "齿条",
 }
 
+FRAME_NOTES: dict[str, str] = {
+    "input_pinion_shaft": "局部系：x=轴向（沿轴线向下），y=切向，z=径向。反力 Fx/Fy/Fz 均在本轴局部系。",
+    "worm_shaft": "局部系：x=轴向（沿轴线向右），y=切向，z=径向。蜗杆切向=蜗轮轴向（坐标旋转 90°）。",
+    "wheel_shaft": "局部系：x=轴向（沿轴线向下），y=切向，z=径向。反力 Fx/Fy/Fz 均在本轴局部系。",
+}
+
 _SUMMARY_ORDER = (
     "driver_input",
     "input_pinion_mesh",
@@ -112,6 +118,7 @@ class DetailModel:
     content: DrawerContent | None = None
     output_rows: list[DrawerOutputRow] = field(default_factory=list)
     source_note: str | None = None
+    frame_note: str | None = None
 
 
 @dataclass(slots=True)
@@ -310,6 +317,7 @@ def build_dual_detail_model(
         key_metrics=key_metrics,
         content=content,
         output_rows=output_rows,
+        frame_note=FRAME_NOTES.get(block_id),
     )
 
 
@@ -374,6 +382,7 @@ def _build_dual_reaction_detail_model(
         content=None,
         output_rows=[],
         source_note=f"来源: {source_block_id}.{reaction_port}，FIX/FLT 由支承布置推导。",
+        frame_note=FRAME_NOTES.get(source_block_id),
     )
 
 

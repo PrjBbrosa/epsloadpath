@@ -377,6 +377,47 @@ def _render_legend() -> str:
     )
 
 
+def _render_axis_indicators() -> str:
+    """渲染三根轴的局部系 x（轴向）指示，方向随轴的布局取向变化。"""
+    scene = get_dual_pinion_scene()
+    nodes = {node.id: node for node in scene.nodes}
+    groups: list[str] = []
+    for shaft_id in ("input_pinion_shaft", "worm_shaft", "wheel_shaft"):
+        node = nodes[shaft_id]
+        if node.vertical:
+            x, y = node.x + node.width + 8, node.y + 12
+            line = (
+                f'<line x1="{_fmt_coord(x)}" y1="{_fmt_coord(y)}" '
+                f'x2="{_fmt_coord(x)}" y2="{_fmt_coord(y + 26)}" stroke="#888" '
+                'stroke-width="1" marker-end="url(#axis-arrow)"/>'
+            )
+            label = (
+                f'<text x="{_fmt_coord(x + 4)}" y="{_fmt_coord(y + 18)}" '
+                'font-size="8" fill="#888">x 轴向</text>'
+            )
+        else:
+            x, y = node.x + 12, node.y - 10
+            line = (
+                f'<line x1="{_fmt_coord(x)}" y1="{_fmt_coord(y)}" '
+                f'x2="{_fmt_coord(x + 26)}" y2="{_fmt_coord(y)}" stroke="#888" '
+                'stroke-width="1" marker-end="url(#axis-arrow)"/>'
+            )
+            label = (
+                f'<text x="{_fmt_coord(x)}" y="{_fmt_coord(y - 4)}" '
+                'font-size="8" fill="#888">x 轴向</text>'
+            )
+        groups.append(f'<g data-axis-for="{shaft_id}">{line}{label}</g>')
+    return (
+        f'<svg data-frame-axis="1" style="position:absolute;left:0;top:0;width:{_WIDTH}px;'
+        f'height:{_HEIGHT}px;pointer-events:none;overflow:visible;">'
+        '<defs><marker id="axis-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" '
+        'orient="auto" markerUnits="userSpaceOnUse">'
+        '<path d="M0,0 L6,3 L0,6 z" fill="#888"/></marker></defs>'
+        + "".join(groups)
+        + "</svg>"
+    )
+
+
 def get_topology_bind_js(bridge_element_id: int) -> str:
     """返回绑定拓扑图事件的 JS 代码（不含 <script> 标签）。"""
     return f"""
@@ -468,6 +509,7 @@ def render_topology_html(
         f'color:{_TEXT_PRIMARY};">双小齿轮 EPS 拓扑</div>',
         _render_zone_labels(),
         _render_legend(),
+        _render_axis_indicators(),
         _render_connections(),
     ]
 
