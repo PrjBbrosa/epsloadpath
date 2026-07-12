@@ -1,5 +1,9 @@
 # 批次 3B 工况与数据工作流验收报告
 
+日期：2026-07-12
+
+> 文件名修订：原文件名为 `2026-07-11-…`。经核查该报告对应验收提交（`docs: record stage3b workflow acceptance` 及 `docs: update stage3b bearing validation acceptance`）的真实提交日期均为 2026-07-12，故以真实验收日期统一为 `2026-07-12-…`。
+
 ## Summary
 
 已完成会话内命名工况、A/B 对比、Sweep 多 run/CSV、诊断面板和 `.epsmodel` v1 的完整工作流。

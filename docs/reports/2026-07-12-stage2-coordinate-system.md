@@ -3,6 +3,8 @@
 日期：2026-07-12
 分支：`codex/stage2-coordinate-system`
 
+> 文件名修订：原文件名为 `2026-07-11-…`，与内文「日期：2026-07-12」不一致。经核查该报告对应验收提交（`docs: record stage2 coordinate-system acceptance` 及后续修复）的真实提交日期均为 2026-07-12，故以真实验收日期统一为 `2026-07-12-…`。
+
 ## Summary
 
 已完成 TopologyScene 世界坐标迁移、矩阵视口、SVG 导出、轴局部坐标系和轴承校核 warnings 上抛；复审后补齐轴详情 warning、跨 refresh 定位 intent 与 resize 世界中心保持，全量测试 308 通过。
