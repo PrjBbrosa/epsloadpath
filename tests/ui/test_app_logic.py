@@ -158,6 +158,17 @@ def test_reset_preserves_named_cases_but_clears_case_context():
     assert reset.compare is None
 
 
+def test_dock_has_cases_tab_and_callbacks_wired():
+    dock_source = inspect.getsource(app_module._render_dock)
+    page_source = inspect.getsource(app_module.main)
+
+    assert 'data-dock-tab="cases"' in dock_source
+    assert "保存当前工况" in dock_source
+    assert "on_save_case" in page_source
+    assert "save_case(" in page_source
+    assert "on_enter_compare" in page_source
+
+
 def test_unpin_watch_item_removes_existing_watch():
     state = build_initial_state()
     state = pin_watch_item(

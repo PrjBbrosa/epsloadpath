@@ -21,7 +21,7 @@ from epsloadpath.schemas.inputs import (
     SupportArrangement,
 )
 from epsloadpath.ui.block_form_map import blocks_for_form_group, form_group_for_block
-from epsloadpath.ui.case_store import CompareState
+from epsloadpath.ui.case_store import CompareState, delete_case, save_case
 from epsloadpath.ui.export import export_block_json, export_block_markdown, export_watch_csv
 from epsloadpath.ui.module_tree import build_module_tree_html
 from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
@@ -1201,6 +1201,90 @@ def main(*, native: bool = False) -> None:
             if is_state_dirty(state_holder["state"]):
                 on_recalculate()
 
+        def on_save_case(name: str) -> None:
+            """将当前有效表单存为命名快照。"""
+            saved_name = name.strip()
+            if not saved_name:
+                return
+            state = state_holder["state"]
+            candidate = (
+                recalculate_from_form_data(deepcopy(state.form_data), state)
+                if is_state_dirty(state)
+                else state
+            )
+            if candidate.error_message:
+                state_holder["state"] = replace(
+                    state,
+                    error_message=f"工况保存失败：{candidate.error_message}",
+                    status_text="工况保存失败",
+                )
+            else:
+                state_holder["state"] = replace(
+                    candidate,
+                    cases=save_case(candidate.cases, saved_name, candidate.form_data),
+                    active_case_name=saved_name,
+                )
+            render.refresh()
+
+        def on_load_case(name: str) -> None:
+            """事务式载入已保存工况；求解失败时保持现有状态。"""
+            state = state_holder["state"]
+            snapshot = state.cases.get(name)
+            if snapshot is None:
+                return
+            candidate = recalculate_from_form_data(deepcopy(snapshot), state)
+            if candidate.error_message:
+                state_holder["state"] = replace(
+                    state,
+                    error_message=f"工况 {name} 载入失败：{candidate.error_message}",
+                    status_text="工况载入失败",
+                )
+            else:
+                state_holder["state"] = replace(candidate, active_case_name=name, compare=None)
+            render.refresh()
+
+        def on_delete_case(name: str) -> None:
+            """删除工况；删除对比端点时退出对比。"""
+            state = state_holder["state"]
+            comparison = state.compare
+            if comparison is not None and name in (comparison.case_a, comparison.case_b):
+                comparison = None
+            state_holder["state"] = replace(
+                state,
+                cases=delete_case(state.cases, name),
+                active_case_name=None if state.active_case_name == name else state.active_case_name,
+                compare=comparison,
+            )
+            render.refresh()
+
+        def on_enter_compare(case_a: str | None, case_b: str | None) -> None:
+            """以当前状态事务式切换到 B，并保留 A 快照作为对比基准。"""
+            if not case_a or not case_b or case_a == case_b:
+                return
+            state = state_holder["state"]
+            snapshot = state.cases.get(case_b)
+            if case_a not in state.cases or snapshot is None:
+                return
+            candidate = recalculate_from_form_data(deepcopy(snapshot), state)
+            if candidate.error_message:
+                state_holder["state"] = replace(
+                    state,
+                    error_message=f"进入对比失败：{candidate.error_message}",
+                    status_text="进入对比失败",
+                )
+            else:
+                state_holder["state"] = replace(
+                    candidate,
+                    active_case_name=case_b,
+                    compare=CompareState(case_a, case_b),
+                )
+            render.refresh()
+
+        def on_exit_compare() -> None:
+            """退出对比但保留当前实时 B 工作副本。"""
+            state_holder["state"] = replace(state_holder["state"], compare=None)
+            render.refresh()
+
         @ui.refreshable
         def render() -> None:
             state = state_holder["state"]
@@ -1286,6 +1370,11 @@ def main(*, native: bool = False) -> None:
                         on_view_back,
                         on_pin,
                         on_unpin,
+                        on_save_case,
+                        on_load_case,
+                        on_delete_case,
+                        on_enter_compare,
+                        on_exit_compare,
                     )
 
         render()
@@ -1308,6 +1397,11 @@ def render_workbench(
     on_view_back: Callable[[], None],
     on_pin: Callable[[WatchItem], None],
     on_unpin: Callable[[str], None],
+    on_save_case: Callable[[str], None],
+    on_load_case: Callable[[str], None],
+    on_delete_case: Callable[[str], None],
+    on_enter_compare: Callable[[str | None, str | None], None],
+    on_exit_compare: Callable[[], None],
 ) -> None:
     """渲染全宽三栏工作台与底部 dock。"""
     bridge = ui.element("div").style("display:none")
@@ -1320,7 +1414,16 @@ def render_workbench(
         _render_topology_column(ui, state, linked_block_ids, bridge.id, on_view_back)
         ui.html('<div class="wb-handle" data-resize="right"><span class="wb-handle-grip"></span></div>')
         _render_detail_column(ui, state, detail_model, summary, on_pin, on_select_block)
-    _render_dock(ui, state, on_unpin)
+    _render_dock(
+        ui,
+        state,
+        on_unpin,
+        on_save_case,
+        on_load_case,
+        on_delete_case,
+        on_enter_compare,
+        on_exit_compare,
+    )
     _render_command_palette(ui)
     ui.run_javascript(get_workbench_layout_js())
     ui.run_javascript(get_command_palette_js(bridge.id))
@@ -1423,8 +1526,17 @@ def _render_command_palette(ui: Any) -> None:
     )
 
 
-def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]) -> None:
-    """渲染底部 dock：Watch、Sweep 与导出。"""
+def _render_dock(
+    ui: Any,
+    state: WorkbenchState,
+    on_unpin: Callable[[str], None],
+    on_save_case: Callable[[str], None],
+    on_load_case: Callable[[str], None],
+    on_delete_case: Callable[[str], None],
+    on_enter_compare: Callable[[str | None, str | None], None],
+    on_exit_compare: Callable[[], None],
+) -> None:
+    """渲染底部 dock：Watch、Sweep、工况与导出。"""
     with ui.element("div").classes("workbench-dock"):
         ui.html('<div class="dock-resize-handle" aria-label="调整底部区域高度"></div>')
         ui.html(
@@ -1432,6 +1544,7 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
             '<div class="dock-tabs">'
             '<button data-dock-tab="watch" class="dock-tab active" type="button">WATCH 监视</button>'
             '<button data-dock-tab="sweep" class="dock-tab" type="button">SWEEP 扫描</button>'
+            '<button data-dock-tab="cases" class="dock-tab" type="button">工况 CASES</button>'
             '<button data-dock-tab="export" class="dock-tab" type="button">导出</button>'
             "</div>"
             '<button id="dock-toggle" class="dock-toggle" type="button">收起</button>'
@@ -1488,6 +1601,48 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
                         status.set_text(status_text)
 
                     ui.button("执行扫描", on_click=_run_sweep).props("dense size=sm color=red-8")
+
+            with ui.element("div").classes("dock-panel").props("data-dock-panel=cases"):
+                ui.html('<div class="subgroup-title">Cases</div>')
+                case_name = ui.input(label="工况名称").props("outlined dense")
+                ui.button(
+                    "保存当前工况",
+                    on_click=lambda: on_save_case(str(case_name.value or "")),
+                ).props("dense size=sm color=red-8")
+                if not state.cases:
+                    ui.html('<div class="dock-status">尚未保存命名工况。</div>')
+                else:
+                    names = list(state.cases)
+                    ui.html('<div class="case-list">')
+                    for name in names:
+                        with ui.element("div").classes("case-row"):
+                            marker = " · 当前" if state.active_case_name == name else ""
+                            ui.label(f"{name}{marker}").classes("case-name")
+                            ui.button("载入", on_click=lambda _, item=name: on_load_case(item)).props(
+                                "flat dense size=sm color=grey-8"
+                            )
+                            ui.button("删除", on_click=lambda _, item=name: on_delete_case(item)).props(
+                                "flat dense size=sm color=red-8"
+                            )
+                    ui.html("</div>")
+                    if state.compare is None:
+                        default_a = names[0]
+                        default_b = names[1] if len(names) > 1 else names[0]
+                        selected_a = ui.select(names, value=default_a, label="A 工况").props("outlined dense")
+                        selected_b = ui.select(names, value=default_b, label="B 工况").props("outlined dense")
+                        compare_props = "dense size=sm color=red-8"
+                        if len(names) < 2:
+                            compare_props += " disable"
+                        ui.button(
+                            "进入对比",
+                            on_click=lambda: on_enter_compare(selected_a.value, selected_b.value),
+                        ).props(compare_props)
+                    else:
+                        ui.html(
+                            f'<div class="dock-status">对比中：{escape(state.compare.case_a)} vs '
+                            f'{escape(state.compare.case_b)}</div>'
+                        )
+                        ui.button("退出对比", on_click=on_exit_compare).props("dense size=sm color=grey-8")
 
             with ui.element("div").classes("dock-panel").props("data-dock-panel=export"):
                 ui.html('<div class="subgroup-title">Export</div>')
