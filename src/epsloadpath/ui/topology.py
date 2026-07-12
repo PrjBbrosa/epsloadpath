@@ -13,9 +13,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from html import escape
+from math import isfinite
 from typing import Any
 
-from epsloadpath.ui.topology_model import anchor, NodeSpec, get_dual_pinion_scene
+from epsloadpath.ui.topology_model import TopologyScene, anchor, NodeSpec, get_dual_pinion_scene
 
 # ---------------------------------------------------------------------------
 # 布局常量
@@ -65,6 +67,80 @@ def _format_value(v: float) -> str:
     if abs(v) >= 100:
         return f"{v:,.1f}"
     return f"{v:,.2f}"
+
+
+def _rects_overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    """判断两个世界坐标矩形是否有面积重叠。"""
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    return not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay)
+
+
+def _probe_group_origin(scene: TopologyScene, node: NodeSpec, width: int, height: int) -> tuple[int, int]:
+    """为一组探针选择不遮挡其他节点的近邻世界坐标。"""
+    gap = 6
+    above = (int(node.x + node.width - width), int(node.y - height - gap))
+    below = (int(node.x + node.width - width), int(node.y + node.height + gap))
+    right = (int(node.x + node.width + gap), int(node.y))
+    left = (int(node.x - width - gap), int(node.y))
+    candidates = (right, left, above, below) if node.vertical else (above, below, right, left)
+    occupied = [
+        (int(other.x), int(other.y), int(other.width), int(other.height))
+        for other in scene.nodes
+        if other.id != node.id
+    ]
+    for x, y in candidates:
+        rect = (x, y, width, height)
+        if x < 0 or y < 0 or x + width > scene.world_width or y + height > scene.world_height:
+            continue
+        if not any(_rects_overlap(rect, other) for other in occupied):
+            return x, y
+    return (
+        max(0, int(min(node.x + node.width - width, scene.world_width - width))),
+        max(0, int(node.y)),
+    )
+
+
+def build_probe_labels_html(watch_state: Any) -> str:
+    """生成贴附在节点旁的只读 Watch 探针，供视口矩阵一起变换。"""
+    if not watch_state.items:
+        return ""
+    scene = get_dual_pinion_scene()
+    nodes = {node.block_id: node for node in scene.nodes if node.block_id}
+    grouped: dict[str, list[Any]] = {}
+    for item in sorted(watch_state.items, key=lambda watch: watch.label):
+        grouped.setdefault(item.block_id, []).append(item)
+
+    parts: list[str] = []
+    for block_id, items in grouped.items():
+        node = nodes.get(block_id)
+        if node is None:
+            continue
+        rows: list[tuple[Any, str]] = []
+        for item in items:
+            value = watch_state.current_values.get(item.label)
+            text = _format_value(float(value)) if isinstance(value, (int, float)) and isfinite(float(value)) else "—"
+            rows.append((item, text))
+        group_width = min(220, max(96, max(len(item.label + text) * 6 + 14 for item, text in rows)))
+        group_height = len(rows) * 20
+        x, y = _probe_group_origin(scene, node, group_width, group_height)
+        safe_block_id = escape(block_id, quote=True)
+        parts.append(
+            f'<div data-probe-group="{safe_block_id}" '
+            f'style="position:absolute;left:{x}px;top:{y}px;width:{group_width}px;height:{group_height}px;'
+            'pointer-events:none;">'
+        )
+        for index, (item, text) in enumerate(rows):
+            parts.append(
+                f'<div data-probe="1" data-probe-block="{safe_block_id}" '
+                f'style="position:absolute;left:0;top:{index * 20}px;width:{group_width}px;'
+                f'background:{_CARD_BG};border:1px solid {_BORDER};padding:1px 5px;box-sizing:border-box;'
+                'font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+                f'<span style="color:{_TEXT_SECONDARY};">{escape(item.label)}</span> '
+                f'<span style="font-family:monospace;color:{_ACCENT};">{text}</span></div>'
+            )
+        parts.append("</div>")
+    return "".join(parts)
 
 
 def _split_metric_unit(key: str) -> tuple[str, str]:

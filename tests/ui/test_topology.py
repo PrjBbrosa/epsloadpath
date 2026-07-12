@@ -207,6 +207,52 @@ def test_topology_bind_js_emits_dblclick_events_without_click_leakage():
     assert "clearTimeout" in js
 
 
+def test_probe_labels_anchor_to_blocks_stack_and_avoid_neighbors():
+    """探针按 block_id 贴到场景节点，堆叠且不遮挡紧邻蜗杆轴承。"""
+    from epsloadpath.assemblies.sweep import WatchItem
+    from epsloadpath.ui.topology import build_probe_labels_html
+    from epsloadpath.ui.watch_panel import WatchPanelState
+
+    watch_state = WatchPanelState()
+    watch_state.add_item(WatchItem("worm_shaft", "left_reaction", "force_x_N", "brg_worm_L.Fx"))
+    watch_state.add_item(WatchItem("worm_shaft", "right_reaction", "force_x_N", "brg_worm_R.Fx"))
+    watch_state.current_values = {"brg_worm_L.Fx": 1003.87, "brg_worm_R.Fx": 2985.6}
+
+    html = build_probe_labels_html(watch_state)
+
+    assert html.count('data-probe="1"') == 2
+    assert 'data-probe-block="worm_shaft"' in html
+    assert "1,003.9" in html and "2,985.6" in html
+    assert "brg_worm_L.Fx" in html
+    tops = re.findall(r'data-probe="1"[^>]*top:(\d+)px', html)
+    assert len(set(tops)) == 2
+    group = re.search(
+        r'data-probe-group="worm_shaft"[^>]*left:(\d+)px;top:(\d+)px;width:(\d+)px;height:(\d+)px',
+        html,
+    )
+    assert group is not None
+    _, top, _, height = map(int, group.groups())
+    assert top + height <= 156
+    assert build_probe_labels_html(WatchPanelState()) == ""
+
+
+def test_probe_labels_escape_watch_label_html():
+    """探针标签是数据而非 HTML，特殊字符必须转义。"""
+    from epsloadpath.assemblies.sweep import WatchItem
+    from epsloadpath.ui.topology import build_probe_labels_html
+    from epsloadpath.ui.watch_panel import WatchPanelState
+
+    watch_state = WatchPanelState(
+        items=[WatchItem("worm_shaft", "left_reaction", "force_x_N", "<probe>&")],
+        current_values={"<probe>&": 0.0},
+    )
+
+    html = build_probe_labels_html(watch_state)
+
+    assert "&lt;probe&gt;&amp;" in html
+    assert "<probe>" not in html
+
+
 def test_topology_bearing_fix_flags_change_rendering():
     """传入 FIX/FLT flags 时拓扑轴承样式应跟随支承布置。"""
     lr_flags = {

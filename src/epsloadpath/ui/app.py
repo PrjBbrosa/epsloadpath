@@ -27,7 +27,7 @@ from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_defau
 from epsloadpath.ui.shaft_diagram import render_shaft_svg
 from epsloadpath.ui.shaft_layout_map import build_shaft_layout
 from epsloadpath.ui.sweep import build_sweep_param_options, render_sweep_chart_html
-from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
+from epsloadpath.ui.topology import build_probe_labels_html, render_topology_html, get_topology_bind_js
 from epsloadpath.ui.topology_model import get_dual_pinion_scene
 from epsloadpath.ui.topology_svg_export import export_topology_svg
 from epsloadpath.ui.topology_interaction import (
@@ -1291,6 +1291,9 @@ def _render_topology_column(
                         warning_flags=warning_flags,
                     )
                 )
+                probes = build_probe_labels_html(state.watch_state)
+                if probes:
+                    ui.html(probes)
         bridge = ui.element("div").style("display:none")
         bridge.on("block_event", bridge_handler, ["detail"])
         bind_js = get_topology_bind_js(bridge.id)
