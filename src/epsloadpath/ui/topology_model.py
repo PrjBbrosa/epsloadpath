@@ -291,3 +291,322 @@ def scene_from_json(text: str) -> TopologyScene:
         raise SceneError(f"场景 JSON 结构不完整: {exc}") from exc
     validate_scene(scene)
     return scene
+
+
+def _n(
+    node_id: str,
+    kind: str,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    label_cn: str,
+    *,
+    label_en: str = "",
+    block_id: str | None = None,
+    vertical: bool = False,
+    ports: tuple[PortSpec, ...] = (),
+) -> NodeSpec:
+    """内置场景节点的简洁构造器，仅限本模块使用。"""
+    return NodeSpec(
+        id=node_id,
+        kind=kind,
+        x=x,
+        y=y,
+        width=width,
+        height=height,
+        label_cn=label_cn,
+        label_en=label_en,
+        block_id=block_id,
+        vertical=vertical,
+        ports=ports,
+    )
+
+
+def _p(port_id: str, side: str, offset: float, kind: str = "load") -> PortSpec:
+    """内置场景端口的简洁构造器。"""
+    return PortSpec(id=port_id, side=side, offset=offset, kind=kind)
+
+
+def build_dual_pinion_scene() -> TopologyScene:
+    """构造双小齿轮 EPS 内置场景，坐标逐字迁移自批次1而不重排。"""
+    nodes = (
+        _n(
+            "driver_input",
+            "card",
+            66,
+            92,
+            126,
+            64,
+            "驾驶员输入",
+            label_en="DRIVER",
+            block_id="driver_input",
+            ports=(_p("driver_input.out", "bottom", 0.5),),
+        ),
+        _n(
+            "input_brg_upper",
+            "bearing",
+            28,
+            228,
+            48,
+            48,
+            "BRG·U",
+            block_id="input_brg_upper",
+            ports=(_p("input_brg_upper.shaft", "right", 0.5, "support"),),
+        ),
+        _n(
+            "input_brg_lower",
+            "bearing",
+            28,
+            428,
+            48,
+            48,
+            "BRG·L",
+            block_id="input_brg_lower",
+            ports=(_p("input_brg_lower.shaft", "right", 0.5, "support"),),
+        ),
+        _n(
+            "input_pinion_shaft",
+            "card",
+            88,
+            190,
+            82,
+            330,
+            "输入小齿轮轴",
+            block_id="input_pinion_shaft",
+            vertical=True,
+            ports=(
+                _p("input_pinion_shaft.top", "top", 0.5),
+                _p("input_pinion_shaft.brg_u", "left", 62 / 330, "support"),
+                _p("input_pinion_shaft.brg_l", "left", 262 / 330, "support"),
+                _p("input_pinion_shaft.mesh", "right", 265 / 330),
+            ),
+        ),
+        _n(
+            "input_rack_mesh",
+            "mesh",
+            230,
+            438,
+            128,
+            34,
+            "齿轮齿条啮合",
+            block_id="input_pinion_mesh",
+            ports=(
+                _p("input_rack_mesh.in", "left", 0.5),
+                _p("input_rack_mesh.out", "bottom", 0.5),
+            ),
+        ),
+        _n(
+            "motor",
+            "card",
+            400,
+            170,
+            128,
+            62,
+            "电机",
+            label_en="MOTOR",
+            block_id="motor",
+            ports=(_p("motor.out", "right", 0.5, "support"),),
+        ),
+        _n(
+            "brg_worm_L",
+            "bearing",
+            540,
+            176,
+            48,
+            48,
+            "BRG·L",
+            block_id="brg_worm_L",
+            ports=(
+                _p("brg_worm_L.motor", "left", 25 / 48, "support"),
+                _p("brg_worm_L.shaft", "right", 25 / 48, "support"),
+            ),
+        ),
+        _n(
+            "worm_shaft",
+            "card",
+            602,
+            156,
+            260,
+            86,
+            "蜗杆轴",
+            label_en="WORM SHAFT",
+            block_id="worm_shaft",
+            ports=(
+                _p("worm_shaft.left", "left", 45 / 86, "support"),
+                _p("worm_shaft.right", "right", 45 / 86, "support"),
+                _p("worm_shaft.mesh", "bottom", 129 / 260),
+            ),
+        ),
+        _n(
+            "brg_worm_R",
+            "bearing",
+            870,
+            176,
+            48,
+            48,
+            "BRG·R",
+            block_id="brg_worm_R",
+            ports=(_p("brg_worm_R.shaft", "left", 25 / 48, "support"),),
+        ),
+        _n(
+            "worm_mesh",
+            "mesh",
+            678,
+            278,
+            124,
+            34,
+            "蜗杆蜗轮副",
+            block_id="worm_mesh",
+            ports=(
+                _p("worm_mesh.in", "top", 53 / 124),
+                _p("worm_mesh.out", "bottom", 53 / 124),
+            ),
+        ),
+        _n(
+            "wheel_shaft",
+            "card",
+            690,
+            342,
+            82,
+            252,
+            "助力小齿轮轴",
+            block_id="wheel_shaft",
+            vertical=True,
+            ports=(
+                _p("wheel_shaft.top", "top", 0.5),
+                _p("wheel_shaft.brg_l", "right", 24 / 252, "support"),
+                _p("wheel_shaft.brg_r", "right", 184 / 252, "support"),
+                _p("wheel_shaft.mesh", "left", 189 / 252),
+            ),
+        ),
+        _n(
+            "brg_wheel_L",
+            "bearing",
+            784,
+            342,
+            48,
+            48,
+            "BRG·L",
+            block_id="brg_wheel_L",
+            ports=(_p("brg_wheel_L.shaft", "left", 0.5, "support"),),
+        ),
+        _n(
+            "brg_wheel_R",
+            "bearing",
+            784,
+            502,
+            48,
+            48,
+            "BRG·R",
+            block_id="brg_wheel_R",
+            ports=(_p("brg_wheel_R.shaft", "left", 0.5, "support"),),
+        ),
+        _n(
+            "assist_pinion_mesh",
+            "mesh",
+            538,
+            514,
+            132,
+            34,
+            "齿轮齿条啮合",
+            block_id="assist_pinion_mesh",
+            ports=(
+                _p("assist_pinion_mesh.in", "right", 0.5),
+                _p("assist_pinion_mesh.out", "bottom", 0.5),
+            ),
+        ),
+        _n(
+            "rack",
+            "card",
+            190,
+            624,
+            590,
+            96,
+            "齿条",
+            label_en="RACK",
+            block_id="rack",
+            ports=(
+                _p("rack.mesh_in_l", "top", 104 / 590),
+                _p("rack.mesh_in_r", "top", 414 / 590),
+                _p("rack.tie_l", "left", 0.5),
+                _p("rack.tie_r", "right", 0.5),
+                _p("rack.preload_l", "bottom", 154 / 590, "support"),
+                _p("rack.preload_r", "bottom", 406 / 590, "support"),
+            ),
+        ),
+        _n(
+            "left_tie_rod",
+            "card",
+            16,
+            647,
+            168,
+            50,
+            "左拉杆",
+            ports=(_p("left_tie_rod.rack", "right", 0.5),),
+        ),
+        _n(
+            "right_tie_rod",
+            "card",
+            796,
+            647,
+            148,
+            50,
+            "右拉杆",
+            ports=(_p("right_tie_rod.rack", "left", 0.5),),
+        ),
+        _n(
+            "rack_preload_left",
+            "card",
+            296,
+            734,
+            96,
+            38,
+            "预紧衬套",
+            ports=(_p("rack_preload_left.rack", "top", 0.5, "support"),),
+        ),
+        _n(
+            "rack_preload_right",
+            "card",
+            548,
+            734,
+            96,
+            38,
+            "预紧衬套",
+            ports=(_p("rack_preload_right.rack", "top", 0.5, "support"),),
+        ),
+    )
+    edges = (
+        EdgeSpec("e_driver_input_shaft", "driver_input.out", "input_pinion_shaft.top", "load"),
+        EdgeSpec("e_brg_u_shaft", "input_brg_upper.shaft", "input_pinion_shaft.brg_u", "constraint"),
+        EdgeSpec("e_brg_l_shaft", "input_brg_lower.shaft", "input_pinion_shaft.brg_l", "constraint"),
+        EdgeSpec("e_input_shaft_mesh", "input_pinion_shaft.mesh", "input_rack_mesh.in", "load"),
+        EdgeSpec("e_input_mesh_rack", "input_rack_mesh.out", "rack.mesh_in_l", "load"),
+        EdgeSpec("e_motor_brg", "motor.out", "brg_worm_L.motor", "constraint"),
+        EdgeSpec("e_brg_worm_shaft", "brg_worm_L.shaft", "worm_shaft.left", "constraint"),
+        EdgeSpec("e_worm_shaft_brg_r", "worm_shaft.right", "brg_worm_R.shaft", "constraint"),
+        EdgeSpec("e_worm_shaft_mesh", "worm_shaft.mesh", "worm_mesh.in", "load"),
+        EdgeSpec("e_worm_mesh_wheel", "worm_mesh.out", "wheel_shaft.top", "load"),
+        EdgeSpec("e_wheel_brg_l", "wheel_shaft.brg_l", "brg_wheel_L.shaft", "constraint"),
+        EdgeSpec("e_wheel_brg_r", "wheel_shaft.brg_r", "brg_wheel_R.shaft", "constraint"),
+        EdgeSpec("e_wheel_assist_mesh", "wheel_shaft.mesh", "assist_pinion_mesh.in", "load"),
+        EdgeSpec("e_assist_mesh_rack", "assist_pinion_mesh.out", "rack.mesh_in_r", "load"),
+        EdgeSpec("e_rack_tie_l", "rack.tie_l", "left_tie_rod.rack", "load"),
+        EdgeSpec("e_rack_tie_r", "rack.tie_r", "right_tie_rod.rack", "load"),
+        EdgeSpec("e_rack_preload_l", "rack.preload_l", "rack_preload_left.rack", "constraint"),
+        EdgeSpec("e_rack_preload_r", "rack.preload_r", "rack_preload_right.rack", "constraint"),
+    )
+    scene = TopologyScene(nodes=nodes, edges=edges, world_width=960.0, world_height=800.0)
+    validate_scene(scene)
+    return scene
+
+
+_SCENE_CACHE: TopologyScene | None = None
+
+
+def get_dual_pinion_scene() -> TopologyScene:
+    """返回内置不可变场景的模块级缓存。"""
+    global _SCENE_CACHE
+    if _SCENE_CACHE is None:
+        _SCENE_CACHE = build_dual_pinion_scene()
+    return _SCENE_CACHE
