@@ -275,6 +275,20 @@ def test_topology_binding_is_not_delayed_by_timer():
     assert "run_javascript" in source
 
 
+def test_topology_column_branches_on_view_mode_and_inline_shaftbox_removed():
+    """下钻分支渲染详图和面包屑；普通拓扑不再拼接轴详图。"""
+    source = inspect.getsource(app_module._render_topology_column)
+
+    assert "view_mode" in source
+    assert "_render_shaft_detail_view" in source
+    assert "shaftbox" not in source
+
+    detail_source = inspect.getsource(app_module._render_shaft_detail_view)
+    assert "面包屑" in detail_source or "breadcrumb" in detail_source
+    assert "render_shaft_svg" in detail_source
+    assert "拓扑" in detail_source
+
+
 def test_active_detail_and_summary_switch_on_selection():
     from epsloadpath.ui.app import (
         build_initial_state,

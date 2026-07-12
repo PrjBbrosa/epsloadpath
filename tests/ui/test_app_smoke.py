@@ -22,12 +22,12 @@ def test_recalculate_from_form_data_keeps_last_successful_result_on_validation_e
     assert next_state.dual_result == state.dual_result
 
 
-def test_topology_column_embeds_shaft_svg_for_shaft_block():
-    src = inspect.getsource(app_module._render_topology_column)
+def test_shaft_detail_view_embeds_shaft_svg_for_shaft_block():
+    src = inspect.getsource(app_module._render_shaft_detail_view)
 
     assert "build_shaft_layout" in src
     assert "render_shaft_svg" in src
-    assert "topology-zoom-content" in src
+    assert "shaft-detail-breadcrumb" in src
 
 
 def test_dock_render_wires_export_buttons():

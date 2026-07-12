@@ -32,6 +32,7 @@ from epsloadpath.ui.topology_model import get_dual_pinion_scene
 from epsloadpath.ui.topology_svg_export import export_topology_svg
 from epsloadpath.ui.topology_interaction import (
     BEARING_WATCH_MAP,
+    BLOCK_TITLES,
     DetailModel,
     DrawerOutputRow,
     SummaryEntry,
@@ -509,20 +510,16 @@ body {
   font-size: 12px;
   color: #888;
 }
-.shaftbox {
-  margin-top: 20px;
-  border: 1px solid #d0ccc6;
-  background: #fbfaf9;
-  padding: 6px;
-  max-width: 680px;
+.shaft-detail-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #d0ccc6;
 }
-.shaftbox-h {
-  font-size: 10px;
-  color: #aaa;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  padding: 2px 4px 6px;
-}
+.breadcrumb-sep { color: #aaaaaa; }
+.breadcrumb-cur { font-weight: 700; }
+.shaft-detail-svg { padding: 16px; overflow: auto; }
 .topology-stage {
   display: grid;
   gap: 0;
@@ -1171,6 +1168,14 @@ def main(*, native: bool = False) -> None:
                 )
                 render.refresh()
 
+            def on_view_back() -> None:
+                state_holder["state"] = handle_topology_event(
+                    state_holder["state"],
+                    block_id="",
+                    click_type="escape",
+                )
+                render.refresh()
+
             def _handle_bridge_event(e: Any) -> None:
                 block_id, click_type = parse_topology_event_args(e.args)
                 state_holder["state"] = handle_topology_event(
@@ -1197,6 +1202,7 @@ def main(*, native: bool = False) -> None:
                         on_select_group,
                         on_select_block,
                         _handle_bridge_event,
+                        on_view_back,
                         on_pin,
                         on_unpin,
                     )
@@ -1217,6 +1223,7 @@ def render_workbench(
     on_select_group: Callable[[str], None],
     on_select_block: Callable[[str], None],
     topology_bridge_handler: Callable[[Any], None],
+    on_view_back: Callable[[], None],
     on_pin: Callable[[WatchItem], None],
     on_unpin: Callable[[str], None],
 ) -> None:
@@ -1224,7 +1231,7 @@ def render_workbench(
     with ui.element("div").classes("workbench-cols"):
         _render_input_column(ui, state, on_recalculate, on_form_commit, on_select_group, on_select_block)
         ui.html('<div class="wb-handle" data-resize="left"><span class="wb-handle-grip"></span></div>')
-        _render_topology_column(ui, state, linked_block_ids, topology_bridge_handler)
+        _render_topology_column(ui, state, linked_block_ids, topology_bridge_handler, on_view_back)
         ui.html('<div class="wb-handle" data-resize="right"><span class="wb-handle-grip"></span></div>')
         _render_detail_column(ui, state, detail_model, summary, on_pin, on_select_block)
     _render_dock(ui, state, on_unpin)
@@ -1259,9 +1266,13 @@ def _render_topology_column(
     state: WorkbenchState,
     linked_block_ids: tuple[str, ...],
     bridge_handler: Callable[[Any], None],
+    on_view_back: Callable[[], None],
 ) -> None:
     """渲染三栏中间拓扑列。"""
     with ui.element("div").classes("workbench-column topology-container col-mid"):
+        if state.selection.view_mode == "shaft_detail" and state.selection.detail_block_id:
+            _render_shaft_detail_view(ui, state, on_view_back)
+            return
         values = build_dual_topology_block_values(state.dual_result) if state.dual_result is not None else {}
         warning_flags = (
             build_block_warning_flags(state.dual_input_data, state.dual_result)
@@ -1280,18 +1291,25 @@ def _render_topology_column(
                         warning_flags=warning_flags,
                     )
                 )
-                selected = state.selection.selected_block_id
-                if selected is not None:
-                    layout = build_shaft_layout(selected, state.input_data, state.extras)
-                    if layout is not None:
-                        ui.html(
-                            f'<div class="shaftbox"><div class="shaftbox-h">{escape(layout.name)}</div>'
-                            f"{render_shaft_svg(layout)}</div>"
-                        )
         bridge = ui.element("div").style("display:none")
         bridge.on("block_event", bridge_handler, ["detail"])
         bind_js = get_topology_bind_js(bridge.id)
         ui.run_javascript(bind_js)
+
+
+def _render_shaft_detail_view(ui: Any, state: WorkbenchState, on_back: Callable[[], None]) -> None:
+    """渲染轴详图下钻内容，外层中栏容器由调用方唯一创建。"""
+    block_id = state.selection.detail_block_id
+    title = BLOCK_TITLES.get(block_id, block_id)
+    with ui.element("div").classes("shaft-detail-view"):
+        with ui.element("div").classes("shaft-detail-breadcrumb"):
+            ui.button("拓扑", on_click=on_back).props("flat dense no-caps color=grey-8 size=sm")
+            ui.html(f'<span class="breadcrumb-sep">›</span><span class="breadcrumb-cur">{escape(title)}</span>')
+        layout = build_shaft_layout(block_id, state.input_data, state.extras)
+        if layout is not None:
+            ui.html(f'<div class="shaft-detail-svg">{render_shaft_svg(layout)}</div>')
+        else:
+            ui.html('<div class="dock-status">该轴暂无详图数据。</div>')
 
 
 def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]) -> None:
