@@ -15,7 +15,7 @@
 - 注释/文档/commit 描述用中文;标识符保持英文。
 - 不新增第三方依赖;不修改 `src/epsloadpath/modules/`、`assemblies/`、`core/`(Task 10 允许对 `schemas/inputs.py` 做**增量可选字段**,并从 UI 层调用既有 `BearingBlock`)。
 - 世界坐标恒为 960×800;**所有节点坐标数值原样迁移**(批次2 不重排布局)。
-- 测试命令统一 `.venv/bin/python -m pytest`(基线:main `cc19c04` 285 passed)。
+- 测试命令统一 `.venv/bin/python -m pytest`;文档中的历史基线仅供追溯,验收门禁一律是 focused PASS + full suite `0 failed`,并记录实施时实际计数,不得因新增/收集差异修改断言凑固定总数。
 - 每任务一次 commit,`feat:|fix:|refactor:|test:|docs: <中文描述>`。
 - 18 条连线端点必须与批次1 输出**逐一数值相等**(本文 Task 3 端点表为唯一基准)。
 - 视口矩阵 k 钳制 `[0.35, 3.0]`;缩放百分比语义 100% = fit。
@@ -35,6 +35,8 @@
 
 ```python
 """topology_model 场景数据模型测试。"""
+from dataclasses import replace
+
 import pytest
 
 from epsloadpath.ui.topology_model import (
@@ -95,7 +97,24 @@ def test_validate_scene_rejects_duplicate_node_and_dangling_edge():
     )
     with pytest.raises(SceneError):
         validate_scene(dangling)
+
+
+@pytest.mark.parametrize(
+    ("mutator", "message"),
+    [
+        (lambda s: TopologyScene(s.nodes, s.edges + (s.edges[0],), 960.0, 800.0), "边 id"),
+        (lambda s: TopologyScene((replace(s.nodes[0], width=0.0),), s.edges, 960.0, 800.0), "尺寸"),
+        (lambda s: TopologyScene((replace(s.nodes[0], x=float("nan")),), s.edges, 960.0, 800.0), "有限"),
+        (lambda s: TopologyScene((replace(s.nodes[0], ports=(replace(s.nodes[0].ports[0], offset=1.1),)),), (), 960.0, 800.0), "offset"),
+        (lambda s: TopologyScene((replace(s.nodes[0], ports=(replace(s.nodes[0].ports[0], side="diagonal"),)),), (), 960.0, 800.0), "side"),
+    ],
+)
+def test_validate_scene_rejects_invalid_domain_values(mutator, message):
+    with pytest.raises(SceneError, match=message):
+        validate_scene(mutator(_mini_scene()))
 ```
+
+实现还必须覆盖非法 node/port/edge kind、非字符串 id 与非 bool `vertical`。
 
 - [ ] **Step 2: 运行确认失败**
 
@@ -113,6 +132,7 @@ Expected: FAIL,`ModuleNotFoundError: No module named 'epsloadpath.ui.topology_mo
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 
 class SceneError(ValueError):
@@ -175,16 +195,61 @@ def _port_index(scene: TopologyScene) -> dict[str, tuple[NodeSpec, PortSpec]]:
 
 
 def validate_scene(scene: TopologyScene) -> None:
-    """校验节点 id 唯一、端口 id 唯一、边引用不悬空;违规抛 SceneError。"""
+    """严格校验场景领域约束;违规抛 SceneError。"""
+    def finite_number(value: object, label: str) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise SceneError(f"{label} 必须是数值")
+        result = float(value)
+        if not math.isfinite(result):
+            raise SceneError(f"{label} 必须是有限数")
+        return result
+
+    if finite_number(scene.world_width, "world_width") <= 0 or finite_number(scene.world_height, "world_height") <= 0:
+        raise SceneError("场景 world 尺寸必须为正")
     node_ids = [n.id for n in scene.nodes]
+    if any(not isinstance(node_id, str) or not node_id for node_id in node_ids):
+        raise SceneError("节点 id 必须是非空字符串")
     if len(node_ids) != len(set(node_ids)):
         raise SceneError("场景中存在重复的节点 id")
-    port_ids: list[str] = [p.id for n in scene.nodes for p in n.ports]
+    port_ids: list[str] = []
+    for node in scene.nodes:
+        if node.kind not in {"card", "bearing", "mesh"}:
+            raise SceneError(f"节点 {node.id} 的 kind 非法: {node.kind}")
+        if not isinstance(node.label_cn, str) or not isinstance(node.label_en, str):
+            raise SceneError(f"节点 {node.id} 的 label 必须是字符串")
+        if node.block_id is not None and (not isinstance(node.block_id, str) or not node.block_id):
+            raise SceneError(f"节点 {node.id} 的 block_id 必须为空或非空字符串")
+        if type(node.vertical) is not bool:
+            raise SceneError(f"节点 {node.id} 的 vertical 必须是 bool")
+        for name, value in (("x", node.x), ("y", node.y), ("width", node.width), ("height", node.height)):
+            number = finite_number(value, f"节点 {node.id}.{name}")
+            if name in {"width", "height"} and number <= 0:
+                raise SceneError(f"节点 {node.id} 尺寸必须为正")
+        for port in node.ports:
+            if not isinstance(port.id, str) or not port.id:
+                raise SceneError("端口 id 必须是非空字符串")
+            if port.side not in {"left", "right", "top", "bottom"}:
+                raise SceneError(f"端口 {port.id} 的 side 非法: {port.side}")
+            if port.kind not in {"load", "support", "frame"}:
+                raise SceneError(f"端口 {port.id} 的 kind 非法: {port.kind}")
+            offset = finite_number(port.offset, f"端口 {port.id}.offset")
+            if not 0.0 <= offset <= 1.0:
+                raise SceneError(f"端口 {port.id} 的 offset 必须位于 [0, 1]")
+            port_ids.append(port.id)
     if len(port_ids) != len(set(port_ids)):
         raise SceneError("场景中存在重复的端口 id")
+    edge_ids = [edge.id for edge in scene.edges]
+    if any(not isinstance(edge_id, str) or not edge_id for edge_id in edge_ids):
+        raise SceneError("边 id 必须是非空字符串")
+    if len(edge_ids) != len(set(edge_ids)):
+        raise SceneError("场景中存在重复的边 id")
     known = set(port_ids)
     for edge in scene.edges:
+        if edge.kind not in {"load", "constraint"}:
+            raise SceneError(f"边 {edge.id} 的 kind 非法: {edge.kind}")
         for ref in (edge.source, edge.target):
+            if not isinstance(ref, str) or not ref:
+                raise SceneError(f"边 {edge.id} 的端口引用必须是非空字符串")
             if ref not in known:
                 raise SceneError(f"边 {edge.id} 引用了不存在的端口: {ref}")
 
@@ -212,7 +277,7 @@ Run: `.venv/bin/python -m pytest tests/ui/test_topology_model.py -q` → PASS
 
 - [ ] **Step 5: 全量回归 + commit**
 
-Run: `.venv/bin/python -m pytest tests/ -q` → 288 passed(285+3)
+Run: `.venv/bin/python -m pytest tests/ -q` → `0 failed`(记录实际 collected/passed 数)
 
 ```bash
 git add src/epsloadpath/ui/topology_model.py tests/ui/test_topology_model.py
@@ -306,12 +371,12 @@ def scene_from_json(text: str) -> TopologyScene:
         nodes = tuple(
             NodeSpec(
                 id=n["id"], kind=n["kind"],
-                x=float(n["x"]), y=float(n["y"]),
-                width=float(n["width"]), height=float(n["height"]),
+                x=n["x"], y=n["y"],
+                width=n["width"], height=n["height"],
                 label_cn=n["label_cn"], label_en=n.get("label_en", ""),
-                block_id=n.get("block_id"), vertical=bool(n.get("vertical", False)),
+                block_id=n.get("block_id"), vertical=n.get("vertical", False),
                 ports=tuple(
-                    PortSpec(id=p["id"], side=p["side"], offset=float(p["offset"]), kind=p["kind"])
+                    PortSpec(id=p["id"], side=p["side"], offset=p["offset"], kind=p["kind"])
                     for p in n.get("ports", [])
                 ),
             )
@@ -323,8 +388,8 @@ def scene_from_json(text: str) -> TopologyScene:
         )
         scene = TopologyScene(
             nodes=nodes, edges=edges,
-            world_width=float(payload["world"]["width"]),
-            world_height=float(payload["world"]["height"]),
+            world_width=payload["world"]["width"],
+            world_height=payload["world"]["height"],
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise SceneError(f"场景 JSON 结构不完整: {exc}") from exc
@@ -335,7 +400,7 @@ def scene_from_json(text: str) -> TopologyScene:
 - [ ] **Step 4: 运行确认通过 + 全量回归**
 
 Run: `.venv/bin/python -m pytest tests/ui/test_topology_model.py -q` → PASS
-Run: `.venv/bin/python -m pytest tests/ -q` → 290 passed
+Run: `.venv/bin/python -m pytest tests/ -q` → `0 failed`(记录实际计数)
 
 - [ ] **Step 5: Commit**
 
@@ -606,7 +671,7 @@ def get_dual_pinion_scene() -> TopologyScene:
 
 注意:`e_wheel_assist_mesh` 与 `e_rack_tie_l` 是**向左**的边(x2<x1),方向即载荷流出方向,与批次1 一致。
 
-- [ ] **Step 4: 运行确认通过 + 全量回归** → PASS(290+2=292)
+- [ ] **Step 4: 运行确认通过 + 全量回归** → focused PASS + full suite `0 failed`
 
 - [ ] **Step 5: Commit**
 
@@ -662,7 +727,7 @@ def get_topology_layout_rects() -> dict[str, TopologyRect]:
 
 - [ ] **Step 2: 全量回归确认 parity**
 
-Run: `.venv/bin/python -m pytest tests/ -q` → 292 passed(0 改动预期;若有 fail,是坐标取值不一致,修实现不改测试)
+Run: `.venv/bin/python -m pytest tests/ -q` → `0 failed`(若有 fail,是坐标取值不一致,修实现不改测试)
 
 - [ ] **Step 3: Commit**
 
@@ -698,17 +763,25 @@ def test_connections_generated_from_scene_edges():
     from epsloadpath.ui.topology_model import anchor, get_dual_pinion_scene
 
     html = _render_connections()
-    lines = re.findall(r'<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)" y2="([\d.]+)"[^>]*/>', html)
+    lines = re.findall(
+        r'<line data-edge-id="([^"]+)" x1="([\d.]+)" y1="([\d.]+)" '
+        r'x2="([\d.]+)" y2="([\d.]+)"[^>]*/>',
+        html,
+    )
     assert len(lines) == 18
     assert html.count('marker-end="url(#load-arrow)"') == 9
 
     scene = get_dual_pinion_scene()
-    rendered = {tuple(float(v) for v in t) for t in lines}
-    expected = set()
+    rendered = {
+        edge_id: tuple(float(v) for v in (x1, y1, x2, y2))
+        for edge_id, x1, y1, x2, y2 in lines
+    }
+    assert len(rendered) == 18  # 重复 edge id 不得被 set 静默吞掉
+    expected = {}
     for edge in scene.edges:
         x1, y1 = anchor(scene, edge.source)
         x2, y2 = anchor(scene, edge.target)
-        expected.add((x1, y1, x2, y2))
+        expected[edge.id] = (x1, y1, x2, y2)
     assert rendered == expected
 
 
@@ -745,7 +818,7 @@ def _render_connections() -> str:
         x1, y1 = anchor(scene, edge.source)
         x2, y2 = anchor(scene, edge.target)
         coords = (
-            f'x1="{_fmt_coord(x1)}" y1="{_fmt_coord(y1)}" '
+            f'data-edge-id="{edge.id}" x1="{_fmt_coord(x1)}" y1="{_fmt_coord(y1)}" '
             f'x2="{_fmt_coord(x2)}" y2="{_fmt_coord(y2)}"'
         )
         if edge.kind == "load":
@@ -774,7 +847,7 @@ def _render_connections() -> str:
 - [ ] **Step 4: 运行确认通过 + 全量回归**
 
 既有 `test_topology_connections_show_load_direction_arrows` / `test_topology_load_edges_use_orthogonal_routing` 必须原样通过。
-Run: `.venv/bin/python -m pytest tests/ -q` → 294 passed
+Run: `.venv/bin/python -m pytest tests/ -q` → `0 failed`
 
 - [ ] **Step 5: Commit**
 
@@ -828,6 +901,10 @@ def test_viewport_matrix_js_implements_zoom_to_cursor_and_fit():
     assert "Math.max(0.35, Math.min(3.0" in js
     assert "translate(" in js and "scale(" in js
     assert "ctrlKey || event.metaKey" in js
+    assert "area.dataset.epsViewportBound" in js
+    assert "window.__epsViewportBound" not in js
+    assert "Number.isFinite(state.k)" in js
+    assert "var wasFit = isAtFit()" in js and "if (wasFit) { fitView()" in js
     # 平移标记只在会话内生效
     assert "sessionStorage" in js
     assert "storage.setItem('eps.wb.topologyUserPanned'" not in js
@@ -868,7 +945,13 @@ def get_viewport_matrix_js() -> str:
   function clampK(value) {
     return Math.max(0.35, Math.min(3.0, value));
   }
+  function stateIsFinite() {
+    return Number.isFinite(state.k) && state.k > 0 &&
+      Number.isFinite(state.tx) && Number.isFinite(state.ty) &&
+      Number.isFinite(state.kFit) && state.kFit > 0;
+  }
   function apply() {
+    if (!stateIsFinite()) { fitView(); return; }
     content.style.transform =
       'translate(' + state.tx + 'px,' + state.ty + 'px) scale(' + state.k + ')';
     var badge = document.getElementById('topo-zoom-level');
@@ -890,6 +973,7 @@ def get_viewport_matrix_js() -> str:
     apply();
   }
   function zoomAt(px, py, kNew) {
+    if (!stateIsFinite() || !Number.isFinite(kNew)) { fitView(); return; }
     kNew = clampK(kNew);
     state.tx = px - (kNew / state.k) * (px - state.tx);
     state.ty = py - (kNew / state.k) * (py - state.ty);
@@ -898,6 +982,25 @@ def get_viewport_matrix_js() -> str:
   }
   function centerZoom(factor) {
     zoomAt(area.clientWidth / 2, area.clientHeight / 2, state.k * factor);
+  }
+  function centerView() {
+    state.tx = (area.clientWidth - WORLD_W * state.k) / 2;
+    state.ty = (area.clientHeight - WORLD_H * state.k) / 2;
+    window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
+    apply();
+  }
+  function isAtFit() {
+    return stateIsFinite() &&
+      window.sessionStorage.getItem('eps.wb.topologyUserPanned') !== '1' &&
+      Math.abs(state.k - state.kFit) < 1e-9;
+  }
+  function handleResize() {
+    var wasFit = isAtFit();
+    var nextFit = computeFit();
+    if (nextFit === null) return;
+    if (wasFit) { fitView(); return; }
+    state.kFit = nextFit;
+    apply();
   }
 
   window.__epsFitTopology = fitView;
@@ -910,9 +1013,17 @@ def get_viewport_matrix_js() -> str:
     state.ty = area.clientHeight / 2 - wy * state.k;
     apply();
   };
+  window.__epsViewportActions = {
+    fit: fitView,
+    zoomIn: function() { centerZoom(1.25); },
+    zoomOut: function() { centerZoom(1 / 1.25); },
+    center: centerView
+  };
+  window.__epsViewportHandleResize = handleResize;  // 每次 refresh 更新为当前 DOM 闭包
 
-  if (!window.__epsViewportBound) {
-    window.__epsViewportBound = true;
+  // NiceGUI refresh 会替换 area/content:按当前元素实例防重绑,禁止一次性全局门闩捕获旧 DOM。
+  if (area.dataset.epsViewportBound !== '1') {
+    area.dataset.epsViewportBound = '1';
     area.addEventListener('wheel', function(event) {
       if (!(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
@@ -940,31 +1051,34 @@ def get_viewport_matrix_js() -> str:
         area.classList.remove('is-panning');
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
       }
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
     });
+  }
+
+  function bindButton(id, handler) {
+    var button = document.getElementById(id);
+    if (!button || button.dataset.epsViewportBound === '1') return;
+    button.dataset.epsViewportBound = '1';
+    button.addEventListener('click', handler);
+  }
+  bindButton('topo-zoom-in', window.__epsViewportActions.zoomIn);
+  bindButton('topo-zoom-out', window.__epsViewportActions.zoomOut);
+  bindButton('topo-zoom-reset', fitView);
+  bindButton('topo-center', centerView);
+
+  if (!window.__epsViewportResizeBound) {
+    window.__epsViewportResizeBound = true;
     window.addEventListener('resize', function() {
-      var kFit = computeFit();
-      if (kFit !== null) { state.kFit = kFit; apply(); }
-    });
-    var zoomIn = document.getElementById('topo-zoom-in');
-    var zoomOut = document.getElementById('topo-zoom-out');
-    var zoomReset = document.getElementById('topo-zoom-reset');
-    var center = document.getElementById('topo-center');
-    if (zoomIn) zoomIn.addEventListener('click', function() { centerZoom(1.25); });
-    if (zoomOut) zoomOut.addEventListener('click', function() { centerZoom(1 / 1.25); });
-    if (zoomReset) zoomReset.addEventListener('click', fitView);
-    if (center) center.addEventListener('click', function() {
-      state.tx = (area.clientWidth - WORLD_W * state.k) / 2;
-      state.ty = (area.clientHeight - WORLD_H * state.k) / 2;
-      window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
-      apply();
+      if (window.__epsViewportHandleResize) window.__epsViewportHandleResize();
     });
   }
 
   var panned = window.sessionStorage.getItem('eps.wb.topologyUserPanned') === '1';
-  if (!state.ready || (!panned && Math.abs(state.k - state.kFit) < 1e-9)) {
+  if (!state.ready || !stateIsFinite() || (!panned && Math.abs(state.k - state.kFit) < 1e-9)) {
     state.ready = true;
     fitView();
   } else {
@@ -1019,14 +1133,23 @@ def test_viewport_binds_fit_key_with_input_bypass():
 
 - [ ] **Step 2: 确认失败 → 实现**
 
-在 `get_viewport_matrix_js` 的 `window.__epsViewportBound` 块内(resize 监听之后)追加:
+在 `get_viewport_matrix_js` 末尾追加“全局监听一次、处理器每次 refresh 更新”的动态路由,不得捕获首屏旧 DOM:
 
 ```js
-    document.addEventListener('keydown', function(event) {
+    window.__epsViewportKeyHandler = function(event) {
       var tag = event.target && event.target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (event.key === 'f' || event.key === 'F') fitView();
-    });
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ||
+          (event.target && event.target.isContentEditable)) return;
+      if ((event.key === 'f' || event.key === 'F') && window.__epsViewportActions) {
+        window.__epsViewportActions.fit();
+      }
+    };
+    if (!window.__epsViewportKeyBound) {
+      window.__epsViewportKeyBound = true;
+      document.addEventListener('keydown', function(event) {
+        if (window.__epsViewportKeyHandler) window.__epsViewportKeyHandler(event);
+      });
+    }
 ```
 
 - [ ] **Step 3: 通过 + 全量回归 + commit**
@@ -1053,6 +1176,7 @@ git commit -m "feat: F 键适配视图与输入框旁路"
 
 ```python
 """纯 SVG 拓扑导出器测试。"""
+from dataclasses import replace
 import xml.etree.ElementTree as ET
 
 from epsloadpath.ui.topology_model import get_dual_pinion_scene
@@ -1072,6 +1196,16 @@ def test_export_is_wellformed_and_complete():
     assert svg.count('marker-end="url(#exp-load-arrow)"') == 9
     assert "2,985.6" in svg
     assert "foreignObject" not in svg
+
+
+def test_export_escapes_scene_and_value_text():
+    scene = get_dual_pinion_scene()
+    first = replace(scene.nodes[0], label_cn="输入&A<1>")
+    scene = replace(scene, nodes=(first,) + scene.nodes[1:])
+    svg = export_topology_svg(scene, {first.block_id: {"F<&": 1.0}})
+    ET.fromstring(svg)  # 不抛
+    assert "输入&amp;A&lt;1&gt;" in svg
+    assert "F&lt;&amp;" in svg
 ```
 
 - [ ] **Step 2: 确认失败 → 实现**(新建 `topology_svg_export.py`)
@@ -1083,8 +1217,10 @@ def test_export_is_wellformed_and_complete():
 """
 from __future__ import annotations
 
+from html import escape
+
 from epsloadpath.ui.topology import _format_value  # 千分位规则与画布一致
-from epsloadpath.ui.topology_model import TopologyScene, anchor
+from epsloadpath.ui.topology_model import TopologyScene, anchor, validate_scene
 
 _ACCENT = "#cc0000"
 _BORDER = "#d0ccc6"
@@ -1097,6 +1233,7 @@ def export_topology_svg(
     warning_flags: dict[str, bool] | None = None,
 ) -> str:
     """场景 → 自包含 SVG 文本。values 按 block_id 提供 {字段: 数值}。"""
+    validate_scene(scene)
     values = values or {}
     flags = warning_flags or {}
     parts: list[str] = [
@@ -1128,7 +1265,7 @@ def export_topology_svg(
             )
             parts.append(
                 f'<text x="{cx}" y="{node.y + node.height + 10}" text-anchor="middle" '
-                f'font-size="8" fill="{_TEXT}">{node.label_cn}</text>'
+                f'font-size="8" fill="{_TEXT}">{escape(node.label_cn)}</text>'
             )
             continue
         fill = "#ffffff" if node.kind != "mesh" else "none"
@@ -1139,13 +1276,13 @@ def export_topology_svg(
         )
         parts.append(
             f'<text x="{cx}" y="{node.y + 16}" text-anchor="middle" font-size="11" '
-            f'font-weight="bold" fill="{_TEXT}">{node.label_cn}</text>'
+            f'font-weight="bold" fill="{_TEXT}">{escape(node.label_cn)}</text>'
         )
         block_values = values.get(node.block_id or "", {})
         for i, (field, value) in enumerate(sorted(block_values.items())):
             parts.append(
                 f'<text x="{cx}" y="{node.y + 32 + i * 12}" text-anchor="middle" '
-                f'font-size="10" fill="{_ACCENT}">{field}: {_format_value(value)}</text>'
+                f'font-size="10" fill="{_ACCENT}">{escape(str(field))}: {_format_value(value)}</text>'
             )
         if flags.get(node.block_id or ""):
             parts.append(
@@ -1277,7 +1414,7 @@ FRAME_NOTES: dict[str, str] = {
 }
 ```
 
-`DetailModel` dataclass 增加字段 `frame_note: str | None = None`(放最后,带默认);`build_dual_detail_model` 与 `build_bearing_detail_model` 返回前用 `FRAME_NOTES.get(block_id)`(轴承用其承载轴:`BEARING_WATCH_MAP[block_id][0]`)填入。
+`DetailModel` dataclass 增加字段 `frame_note: str | None = None`(放最后,带默认);`build_dual_detail_model` 与现有 `_build_dual_reaction_detail_model` 返回前用 `FRAME_NOTES.get(block_id)`(轴承用其承载轴:`BEARING_WATCH_MAP[block_id][0]`)填入。
 
 2c. app.py `_render_detail_content_sections`:out tab 容器开头,若 `detail_model.frame_note` 非空则渲染:
 
@@ -1318,12 +1455,13 @@ git commit -m "feat: 轴局部坐标系显性化(轴向指示/tooltip/frame_note
 
 **Files:**
 - Modify: `src/epsloadpath/schemas/inputs.py`(`BearingSpec` 增加 `designation: str | None = None`)
-- Modify: `src/epsloadpath/ui/app.py`(默认示例参数:蜗杆轴/助力轴 4 个轴承填 `designation="6205"`——先 `grep -n "TwoBearingSupportConfig(" src/epsloadpath/ui/app.py` 定位默认输入工厂)
-- Modify: `src/epsloadpath/ui/topology_interaction.py`(新增 `build_bearing_check_results`;扩展 `build_block_warning_flags`;`build_bearing_detail_model` 增列 S0/L10h 与警告)
-- Test: `tests/ui/test_topology_interaction.py`
+- Modify: `src/epsloadpath/ui/presets.py`(默认示例参数:蜗杆轴/助力轴 4 个轴承填 `designation="6205"`;输入小齿轮轴留空)
+- Modify: `src/epsloadpath/ui/topology_interaction.py`(新增 `build_bearing_check_results`;扩展 `build_block_warning_flags`;扩展现有 `_build_dual_reaction_detail_model` 的 S0/L10h 与警告)
+- Modify: `src/epsloadpath/ui/app.py`(轴承详情渲染 S0/L10h/警告;不在此处构造默认输入)
+- Test: `tests/ui/test_topology_interaction.py`、`tests/ui/test_presets.py`
 
 **Interfaces:**
-- Consumes: `modules/bearing.py` 的 `BearingBlock.calculate({"reaction": BearingReaction, "config": {"designation": str}})`;`BEARING_WATCH_MAP`(轴承节点 id → (轴 block, reaction 端口))。
+- Consumes: `modules/bearing.py` 的 `BearingBlock.calculate({"reaction": BearingReaction, "speed_rpm": float | None, "config": {"designation": str}})`;`BEARING_WATCH_MAP`(轴承节点 id → (轴 block, reaction 端口))。
 - Produces: `build_bearing_check_results(input_data, result) -> dict[str, BlockResult]`(键=轴承节点 id,仅含有型号的轴承);`build_block_warning_flags` 新增上抛;轴承节点 id → BearingSpec 映射 `_BEARING_SPEC_MAP`。
 
 - [ ] **Step 1: 写失败测试**
@@ -1341,6 +1479,16 @@ def test_bearing_check_results_only_for_designated_bearings(minimal_dual_pinion_
     assert "brg_worm_L" in checks
     assert "brg_worm_R" not in checks
     assert "S0" in checks["brg_worm_L"].outputs
+    assert checks["brg_worm_L"].outputs["L10h"] is not None  # motor_speed_rpm=1500
+
+    static_data = data.model_copy(deep=True)
+    static_data.motor_speed_rpm = 0.0
+    static_checks = build_bearing_check_results(static_data, build_dual_pinion_result(static_data))
+    assert static_checks["brg_worm_L"].outputs["L10h"] is None
+
+    data.wheel_support.left_bearing.designation = "6205"
+    checks = build_bearing_check_results(data, result)
+    assert checks["brg_wheel_L"].outputs["L10h"] is None  # 当前 graph 不传播助力轴转速
 
 
 def test_bearing_warnings_roll_up_to_carrier_shaft_badge(minimal_dual_pinion_input):
@@ -1348,8 +1496,8 @@ def test_bearing_warnings_roll_up_to_carrier_shaft_badge(minimal_dual_pinion_inp
     from epsloadpath.ui.topology_interaction import build_block_warning_flags, build_dual_pinion_result
 
     data = minimal_dual_pinion_input.model_copy(deep=True)
-    data.worm_support.left_bearing.designation = "_test_ball"  # 参数库测试轴承,C0 小易触发 S0 警告
-    data.worm_mesh.torque_input_Nm = 200.0  # 抬高载荷确保 S0 < 阈值
+    data.worm_support.left_bearing.designation = "6205"
+    data.motor_torque_Nm = 200.0  # graph 真正的蜗杆扭矩入口;worm_mesh.torque_input_Nm 会被剔除
     result = build_dual_pinion_result(data)
 
     flags = build_block_warning_flags(data, result)
@@ -1357,7 +1505,7 @@ def test_bearing_warnings_roll_up_to_carrier_shaft_badge(minimal_dual_pinion_inp
     assert flags.get("brg_worm_L") is not True
 ```
 
-(若 `_test_ball` 参数不足以触发,调 torque 数值直至触发——先离线跑通再定值,不得放宽断言。)
+(先用实际 `S0` 输出锁定能稳定触发的最小 torque,再把数值写死;不得改错字段或放宽断言。)
 
 - [ ] **Step 2: 确认失败 → 实现**
 
@@ -1384,6 +1532,15 @@ _BEARING_SPEC_MAP: dict[str, tuple[str, str]] = {
     "brg_wheel_R": ("wheel_support", "right_bearing"),
 }
 
+_BEARING_SPEED_MAP: dict[str, tuple[str, str] | None] = {
+    "input_brg_upper": None,
+    "input_brg_lower": None,
+    "brg_worm_L": ("motor", "output_speed_rpm"),
+    "brg_worm_R": ("motor", "output_speed_rpm"),
+    "brg_wheel_L": None,  # 当前 WormGearMeshBlock 无转速输出,不得伪用 motor speed
+    "brg_wheel_R": None,
+}
+
 
 def build_bearing_check_results(
     input_data: DualPinionInput,
@@ -1401,9 +1558,12 @@ def build_bearing_check_results(
             continue
         shaft_id, reaction_port = BEARING_WATCH_MAP[node_id]
         reaction = block_results[shaft_id].outputs[reaction_port]
-        checks[node_id] = block.calculate(
-            {"reaction": reaction, "config": {"designation": spec.designation}}
-        )
+        bearing_inputs = {"reaction": reaction, "config": {"designation": spec.designation}}
+        speed_source = _BEARING_SPEED_MAP[node_id]
+        if speed_source is not None:
+            speed_block, speed_port = speed_source
+            bearing_inputs["speed_rpm"] = block_results[speed_block].outputs[speed_port]
+        checks[node_id] = block.calculate(bearing_inputs)
     return checks
 ```
 
@@ -1418,16 +1578,16 @@ def build_bearing_check_results(
     return flags
 ```
 
-2d. `build_bearing_detail_model`:有校核结果时在 fields 末尾追加 S0 与 L10h 两个 `PopupField`(watch_item 传 `None`——若 `PopupField.watch_item` 非 Optional,先把该字段改为 `WatchItem | None = None` 并让渲染侧跳过 None 的 Pin 按钮);警告文本列表加入 detail(实现处按 DetailModel 现有结构放入 checks/warnings 区,grep `build_bearing_detail_model` 当前返回结构后对齐)。
+2d. 扩展现有 `_build_dual_reaction_detail_model`:有校核结果时追加 S0 与 L10h 展示(`watch_item=None`;当前 `PopupField`/`DrawerOutputRow` 已是 Optional,不要重复改类型)。L10h 为 `None` 时:蜗杆轴且 motor speed=0 显示 `—（静态工况无寿命小时数）`,其余无速度源显示 `—（当前模型无轴转速）`;把 `checks.warnings` 放入 `DetailModel` 新增的 `check_warnings: list[str]`(默认空),由 app.py 详情「校核报警」区渲染。来源文案保留 `BRG·L/R/U`。
 
-2e. 默认示例参数:定位 app.py 默认输入工厂中 `worm_support`/`wheel_support` 的 `BearingSpec(...)` 构造,各加 `designation="6205"`(4 处);`input_pinion_support` 不填(演示可选性)。
+2e. 默认示例参数:在 `ui/presets.py:build_default_stage1_input()` 的 `worm_support`/`wheel_support` 四个 `BearingSpec(...)` 加 `designation="6205"`;`build_default_dual_pinion_extras()` 的 `input_pinion_support` 不填。`tests/ui/test_presets.py` 精确断言四个型号与输入轴两个 `None`。
 
 - [ ] **Step 3: 通过 + 全量回归 + commit**
 
 Run: `.venv/bin/python -m pytest tests/ -q` → PASS(注意:2e 改默认参数后若既有快照类测试受影响——如 serialize 断言——按新字段更新断言)
 
 ```bash
-git add src/epsloadpath/schemas/inputs.py src/epsloadpath/ui/topology_interaction.py src/epsloadpath/ui/app.py tests/ui/test_topology_interaction.py
+git add src/epsloadpath/schemas/inputs.py src/epsloadpath/ui/presets.py src/epsloadpath/ui/topology_interaction.py src/epsloadpath/ui/app.py tests/ui/test_topology_interaction.py tests/ui/test_presets.py
 git commit -m "feat: 轴承校核推导与警告上抛承载轴徽章"
 ```
 
@@ -1447,8 +1607,8 @@ git commit -m "feat: 轴承校核推导与警告上抛承载轴徽章"
 3. 拖拽平移流畅;刷新(同标签)平移保持;新标签自动 fit;
 4. 工具条 +/− 步进,「居中」保持 k 只回中心;
 5. 三根轴的 `x 轴向` 指示可见且随缩放平移变换;
-6. 轴承(如 BRG WORM L)详情:S0/L10h 行可见;Fx/Fy/Fz 悬停出现局部系 tooltip;轴详情顶部 frame_note 可见;
-7. 抬高驾驶员扭矩(如 500 Nm)→ 承载轴出现黄色「!」徽章(真实数据源验证);恢复示例;
+6. 轴承(如 BRG WORM L)详情:S0/L10h 行可见;默认 UI 的 motor speed=0 时蜗杆轴显示静态 N/A,助力轴显示无转速源 N/A;fixture/API 正速度测试证明蜗杆轴 L10h 可计算;Fx/Fy/Fz 悬停出现局部系 tooltip;轴详情顶部 frame_note 可见;
+7. 抬高电机/蜗杆输入扭矩(`motor_torque_Nm` 对应表单字段,先按测试锁定值)→ 承载轴出现黄色「!」徽章(真实数据源验证);恢复示例;
 8. 「导出拓扑 SVG」下载文件并用浏览器打开确认完整;
 9. 窗口缩放无横向溢出。
 
@@ -1467,5 +1627,5 @@ git commit -m "docs: 批次2 坐标系统重构验收报告"
 
 1. **任务顺序**:1→2→3→4→5 严格串行(数据模型→场景→坐标→连线);6→7 串行;8/9/10 相互独立但都依赖 5(共享 topology.py,仍串行执行避免冲突);11 收尾。
 2. **parity 神圣**:Task 3 端点表与 Task 5 渲染断言是本批次的安全网,任何「差一点」都是实现错误,不得改基准迁就实现。
-3. **既有测试改写白名单**:仅 Task 6 明确列出的视口断言允许改写;其余 292 个既有断言不得弱化。
+3. **既有测试改写白名单**:仅 Task 6 明确列出的视口断言允许改写;其余既有断言不得弱化。测试总数以实施时实际收集为准。
 4. **开工前校准**:各任务引用的行号会随前序任务漂移,以函数名/字符串锚点定位;发现锚点消失即 BLOCKED 上报,不猜。
