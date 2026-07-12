@@ -44,14 +44,39 @@ def _validate_case(name: object, form_data: object) -> None:
         raise ModelFileError(f"工况 {name} 参数校验失败：{exc}") from exc
 
 
+def _unique_working_key(name: str, existing: dict[str, Any]) -> str:
+    """为脏工作副本生成一个不与既有工况冲突的独立键。"""
+    base = f"「{name}·当前」"
+    if base not in existing:
+        return base
+    index = 2
+    while f"{base}{index}" in existing:
+        index += 1
+    return f"{base}{index}"
+
+
 def dump_model(
     cases: dict[str, dict[str, Any]],
     active_form_data: dict[str, Any],
     active_case_name: str,
 ) -> str:
-    """将命名工况与当前工作副本写成 v1 JSON 文本。"""
+    """将命名工况与当前工作副本写成 v1 JSON 文本。
+
+    工作副本保护（P2-5）：若 `active_case_name` 命中一个已保存工况，且当前
+    工作副本相对该已保存快照存在未保存改动，则不覆盖已保存快照，而是把
+    工作副本另存为一个独立键（形如 `「name·当前」`），并让 `active_case`
+    指向该独立键。这样重新导入后既保留用户已保存的原始工况，也保留其
+    当前工作状态，避免脏值静默覆盖同名快照。
+    """
     merged = deepcopy(cases)
-    merged[active_case_name] = deepcopy(active_form_data)
+    working = deepcopy(active_form_data)
+    saved = merged.get(active_case_name)
+    if saved is not None and saved != working:
+        active_key = _unique_working_key(active_case_name, merged)
+        merged[active_key] = working
+    else:
+        active_key = active_case_name
+        merged[active_case_name] = working
     for name, form_data in merged.items():
         _validate_case(name, form_data)
     payload = {
@@ -59,7 +84,7 @@ def dump_model(
         "app": "epsloadpath",
         "scene": json.loads(scene_to_json(get_dual_pinion_scene())),
         "cases": merged,
-        "active_case": active_case_name,
+        "active_case": active_key,
     }
     return json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
 

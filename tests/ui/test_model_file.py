@@ -25,6 +25,37 @@ def test_model_round_trip():
     assert cases["当前"]["worm_mesh"]["torque_input_Nm"] == 5.0
 
 
+def test_dump_model_preserves_saved_case_when_working_copy_is_dirty():
+    """P2-5：脏工作副本不得静默覆盖已保存同名快照。"""
+    baseline = _form()
+    baseline["worm_mesh"]["torque_input_Nm"] = 3.5
+    dirty = deepcopy(baseline)
+    dirty["worm_mesh"]["torque_input_Nm"] = 99.0
+
+    text = dump_model({"基准": baseline}, dirty, "基准")
+    cases, active = load_model(text)
+
+    # 已保存的『基准』被完整保留
+    assert cases["基准"]["worm_mesh"]["torque_input_Nm"] == 3.5
+    # 脏工作副本另存为独立键，且成为 active
+    assert active == "「基准·当前」"
+    assert cases["「基准·当前」"]["worm_mesh"]["torque_input_Nm"] == 99.0
+    assert set(cases) == {"基准", "「基准·当前」"}
+
+
+def test_dump_model_no_split_when_working_copy_matches_saved():
+    """P2-5：工作副本与已保存同名快照一致时维持单条目、active 仍为原名。"""
+    baseline = _form()
+    baseline["worm_mesh"]["torque_input_Nm"] = 7.0
+
+    text = dump_model({"基准": baseline}, deepcopy(baseline), "基准")
+    cases, active = load_model(text)
+
+    assert active == "基准"
+    assert set(cases) == {"基准"}
+    assert cases["基准"]["worm_mesh"]["torque_input_Nm"] == 7.0
+
+
 def test_load_model_rejects_bad_inputs():
     good = json.loads(dump_model({}, _form(), "当前"))
 
