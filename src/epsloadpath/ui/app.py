@@ -51,6 +51,7 @@ from epsloadpath.ui.topology_interaction import (
     build_palette_entries,
     build_block_warning_flags,
     build_compare_block_values,
+    build_diagnostics_model,
     build_dual_detail_model,
     build_dual_pinion_block_results,
     build_dual_pinion_input,
@@ -1553,6 +1554,7 @@ def render_workbench(
         on_exit_compare,
         on_set_sweep_run_visible,
         on_delete_sweep_run,
+        on_select_block,
     )
     _render_command_palette(ui)
     ui.run_javascript(get_workbench_layout_js())
@@ -1667,8 +1669,15 @@ def _render_dock(
     on_exit_compare: Callable[[], None],
     on_set_sweep_run_visible: Callable[[str, bool], None],
     on_delete_sweep_run: Callable[[str], None],
+    on_select_block: Callable[[str], None],
 ) -> None:
     """渲染底部 dock：Watch、Sweep、工况与导出。"""
+    diagnostics = build_diagnostics_model(
+        state.dual_input_data,
+        state.dual_result,
+        state.error_message,
+    )
+    diagnostics_label = f"诊断 ({len(diagnostics)})" if diagnostics else "诊断 DIAGNOSTICS"
     with ui.element("div").classes("workbench-dock"):
         ui.html('<div class="dock-resize-handle" aria-label="调整底部区域高度"></div>')
         ui.html(
@@ -1677,6 +1686,7 @@ def _render_dock(
             '<button data-dock-tab="watch" class="dock-tab active" type="button">WATCH 监视</button>'
             '<button data-dock-tab="sweep" class="dock-tab" type="button">SWEEP 扫描</button>'
             '<button data-dock-tab="cases" class="dock-tab" type="button">工况 CASES</button>'
+            f'<button data-dock-tab="diagnostics" class="dock-tab" type="button">{diagnostics_label}</button>'
             '<button data-dock-tab="export" class="dock-tab" type="button">导出</button>'
             "</div>"
             '<button id="dock-toggle" class="dock-toggle" type="button">收起</button>'
@@ -1819,6 +1829,25 @@ def _render_dock(
                             f'{escape(state.compare.case_b)}</div>'
                         )
                         ui.button("退出对比", on_click=on_exit_compare).props("dense size=sm color=grey-8")
+
+            with ui.element("div").classes("dock-panel").props("data-dock-panel=diagnostics"):
+                ui.html('<div class="subgroup-title">Diagnostics</div>')
+                if not diagnostics:
+                    ui.html('<div class="dock-status">当前结果没有诊断条目。</div>')
+                else:
+                    for entry in diagnostics:
+                        row_class = "diagnostic-row diagnostic-error" if entry.severity == "error" else "diagnostic-row"
+                        with ui.element("div").classes(row_class):
+                            ui.html(
+                                f'<span class="diagnostic-block">{escape(entry.block_title)}</span>'
+                                f'<span class="diagnostic-source">{escape(entry.source_label)}</span>'
+                                f'<span class="diagnostic-message">{escape(entry.message)}</span>'
+                            )
+                            if entry.block_id:
+                                ui.button(
+                                    "定位",
+                                    on_click=lambda _event, block_id=entry.block_id: on_select_block(block_id),
+                                ).props("flat dense size=sm color=grey-8")
 
             with ui.element("div").classes("dock-panel").props("data-dock-panel=export"):
                 ui.html('<div class="subgroup-title">Export</div>')

@@ -58,6 +58,41 @@ def test_compare_block_values_formats_pairs(minimal_dual_pinion_input):
     assert "%" in pairs[sample_block][sample_field] or "—" in pairs[sample_block][sample_field]
 
 
+def test_diagnostics_model_collects_block_and_bearing_warnings(minimal_dual_pinion_input):
+    from epsloadpath.core.block import BlockResult
+    from epsloadpath.ui.topology_interaction import build_diagnostics_model
+
+    results = {
+        "worm_mesh": BlockResult(outputs={"checks": {"warnings": ["接近自锁边界"]}}),
+        "rack": BlockResult(outputs={"checks": {"warnings": []}}),
+    }
+    entries = build_diagnostics_model(minimal_dual_pinion_input, results, error_message="求解失败：X")
+
+    assert entries[0].severity == "error"
+    assert any(entry.block_id == "worm_mesh" and entry.severity == "warning" for entry in entries)
+    assert not any(entry.block_id == "rack" and entry.severity == "warning" for entry in entries)
+
+
+def test_diagnostics_model_empty_when_all_clear(minimal_dual_pinion_input):
+    from epsloadpath.ui.topology_interaction import build_diagnostics_model, build_dual_pinion_result
+
+    result = build_dual_pinion_result(minimal_dual_pinion_input)
+
+    assert build_diagnostics_model(minimal_dual_pinion_input, result) == []
+
+
+def test_diagnostics_uses_explicit_bearing_source_label(minimal_dual_pinion_input):
+    from epsloadpath.ui.topology_interaction import build_diagnostics_model, build_dual_pinion_result
+
+    data = minimal_dual_pinion_input.model_copy(deep=True)
+    data.worm_support.left_bearing.designation = "6205"
+    data.motor_torque_Nm = 200.0
+    entries = build_diagnostics_model(data, build_dual_pinion_result(data))
+
+    assert any(entry.source_label == "BRG·L" for entry in entries)
+    assert all("worm" not in entry.source_label.lower() for entry in entries)
+
+
 def test_summary_model_one_entry_per_compute_block(minimal_dual_pinion_input):
     from epsloadpath.ui.topology_interaction import build_summary_model
 

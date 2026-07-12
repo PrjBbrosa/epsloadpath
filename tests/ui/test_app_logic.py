@@ -203,6 +203,14 @@ def test_sweep_panel_has_csv_export():
     assert "sweep_runs_to_csv" in source
 
 
+def test_dock_has_diagnostics_tab_and_selection_wiring():
+    source = inspect.getsource(app_module._render_dock)
+
+    assert 'data-dock-tab="diagnostics"' in source
+    assert "build_diagnostics_model" in source
+    assert "on_select_block" in source
+
+
 def test_unpin_watch_item_removes_existing_watch():
     state = build_initial_state()
     state = pin_watch_item(

@@ -95,6 +95,15 @@ BLOCK_TITLES = {
     "rack": "齿条",
 }
 
+BEARING_SOURCE_LABELS = {
+    "input_brg_upper": "BRG·U",
+    "input_brg_lower": "BRG·L",
+    "brg_worm_L": "BRG·L",
+    "brg_worm_R": "BRG·R",
+    "brg_wheel_L": "BRG·L",
+    "brg_wheel_R": "BRG·R",
+}
+
 FRAME_NOTES: dict[str, str] = {
     "input_pinion_shaft": "局部系：x=轴向（沿轴线向下），y=切向，z=径向。反力 Fx/Fy/Fz 均在本轴局部系。",
     "worm_shaft": "局部系：x=轴向（沿轴线向右），y=切向，z=径向。蜗杆切向=蜗轮轴向（坐标旋转 90°）。",
@@ -430,6 +439,67 @@ def build_bearing_check_results(
             bearing_inputs["speed_rpm"] = block_results[speed_block].outputs[speed_port]
         checks[node_id] = block.calculate(bearing_inputs)
     return checks
+
+
+@dataclass(frozen=True, slots=True)
+class DiagnosticEntry:
+    """一条求解错误或模块校核警告。"""
+
+    block_id: str
+    block_title: str
+    source_label: str
+    severity: str
+    message: str
+
+
+def build_diagnostics_model(
+    input_data: DualPinionInput,
+    result: DualPinionResult | dict[str, BlockResult] | None,
+    error_message: str | None = None,
+) -> list[DiagnosticEntry]:
+    """汇总求解错误、模块 warnings 与带 BRG 来源的轴承 warnings。"""
+    entries: list[DiagnosticEntry] = []
+    if error_message:
+        entries.append(DiagnosticEntry("", "求解", "", "error", error_message))
+    if result is None:
+        return entries
+    block_results = build_dual_pinion_block_results(input_data, result)
+    stale_source = "上次成功结果" if error_message else ""
+    for block_id in sorted(block_results):
+        checks = block_results[block_id].outputs.get("checks")
+        if not isinstance(checks, dict):
+            continue
+        for message in checks.get("warnings") or []:
+            entries.append(
+                DiagnosticEntry(
+                    block_id,
+                    BLOCK_TITLES.get(block_id, block_id),
+                    stale_source,
+                    "warning",
+                    str(message),
+                )
+            )
+    if not all(shaft_id in block_results for shaft_id, _ in BEARING_WATCH_MAP.values()):
+        return entries
+    for node_id, check in sorted(build_bearing_check_results(input_data, result).items()):
+        checks = check.outputs.get("checks")
+        if not isinstance(checks, dict):
+            continue
+        shaft_id, _ = BEARING_WATCH_MAP[node_id]
+        source_label = BEARING_SOURCE_LABELS[node_id]
+        if error_message:
+            source_label = f"{source_label}·上次成功结果"
+        for message in checks.get("warnings") or []:
+            entries.append(
+                DiagnosticEntry(
+                    shaft_id,
+                    BLOCK_TITLES.get(shaft_id, shaft_id),
+                    source_label,
+                    "warning",
+                    str(message),
+                )
+            )
+    return entries
 
 
 def _carrier_bearing_warnings(
