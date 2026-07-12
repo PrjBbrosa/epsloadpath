@@ -106,6 +106,13 @@ def test_layout_js_uses_viewport_module_and_drops_css_var_chain():
     assert "updateTopologyScaleFrame" not in js
 
 
+def test_viewport_binds_fit_key_with_input_bypass():
+    js = get_viewport_matrix_js()
+
+    assert "event.key === 'f' || event.key === 'F'" in js
+    assert "INPUT" in js and "TEXTAREA" in js and "SELECT" in js
+
+
 def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
     js = get_module_tree_bind_js(bridge_element_id=77)
 
@@ -153,4 +160,3 @@ def test_zoom_toolbar_reset_button_labeled_as_action():
     html = build_zoom_toolbar_html()
     assert ">重置<" in html
     assert 'title="重置缩放并居中"' in html
-

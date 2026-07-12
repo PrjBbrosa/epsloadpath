@@ -258,6 +258,21 @@ def get_viewport_matrix_js() -> str:
     });
   }
 
+  window.__epsViewportKeyHandler = function(event) {
+    var tag = event.target && event.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ||
+        (event.target && event.target.isContentEditable)) return;
+    if ((event.key === 'f' || event.key === 'F') && window.__epsViewportActions) {
+      window.__epsViewportActions.fit();
+    }
+  };
+  if (!window.__epsViewportKeyBound) {
+    window.__epsViewportKeyBound = true;
+    document.addEventListener('keydown', function(event) {
+      if (window.__epsViewportKeyHandler) window.__epsViewportKeyHandler(event);
+    });
+  }
+
   var panned = window.sessionStorage.getItem('eps.wb.topologyUserPanned') === '1';
   if (!state.ready || !stateIsFinite() || (!panned && Math.abs(state.k - state.kFit) < 1e-9)) {
     state.ready = true;
