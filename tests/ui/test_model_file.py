@@ -1,0 +1,46 @@
+"""`.epsmodel` 模型文件序列化测试。"""
+
+from copy import deepcopy
+import json
+
+import pytest
+
+from epsloadpath.ui.app import build_initial_state
+from epsloadpath.ui.model_file import ModelFileError, dump_model, load_model
+
+
+def _form() -> dict:
+    return deepcopy(build_initial_state().form_data)
+
+
+def test_model_round_trip():
+    active_form = _form()
+    active_form["worm_mesh"]["torque_input_Nm"] = 5.0
+
+    text = dump_model({"高载": _form()}, active_form, "当前")
+    cases, active = load_model(text)
+
+    assert active == "当前"
+    assert set(cases) == {"高载", "当前"}
+    assert cases["当前"]["worm_mesh"]["torque_input_Nm"] == 5.0
+
+
+def test_load_model_rejects_bad_inputs():
+    good = json.loads(dump_model({}, _form(), "当前"))
+
+    with pytest.raises(ModelFileError):
+        load_model(json.dumps(dict(good, version=99)))
+    with pytest.raises(ModelFileError):
+        load_model("{broken")
+    with pytest.raises(ModelFileError):
+        load_model({key: value for key, value in good.items() if key != "cases"}.__repr__())
+
+    different_scene = deepcopy(good)
+    different_scene["scene"]["world"]["width"] = 961
+    with pytest.raises(ModelFileError, match="内置固定模板"):
+        load_model(json.dumps(different_scene))
+
+    invalid_non_active = deepcopy(good)
+    invalid_non_active["cases"]["坏工况"] = {"worm_mesh": {"torque_input_Nm": "not-a-number"}}
+    with pytest.raises(ModelFileError, match="坏工况"):
+        load_model(json.dumps(invalid_non_active))

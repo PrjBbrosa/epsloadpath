@@ -25,6 +25,7 @@ from epsloadpath.ui.block_form_map import blocks_for_form_group, form_group_for_
 from epsloadpath.ui.case_store import CompareState, delete_case, save_case
 from epsloadpath.ui.export import export_block_json, export_block_markdown, export_watch_csv
 from epsloadpath.ui.module_tree import build_module_tree_html
+from epsloadpath.ui.model_file import ModelFileError, dump_model, load_model
 from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
 from epsloadpath.ui.shaft_diagram import render_shaft_svg
 from epsloadpath.ui.shaft_layout_map import build_shaft_layout
@@ -1399,6 +1400,28 @@ def main(*, native: bool = False) -> None:
             )
             render.refresh()
 
+        def on_import_model(cases: dict[str, dict[str, Any]], active_case: str) -> None:
+            """对已完成格式校验的模型文件做 active 工况预求解后一次性提交。"""
+            state = state_holder["state"]
+            candidate = recalculate_from_form_data(deepcopy(cases[active_case]), state)
+            if candidate.error_message:
+                state_holder["state"] = replace(
+                    state,
+                    error_message=f"模型载入失败：{candidate.error_message}",
+                    status_text="模型载入失败",
+                )
+            else:
+                state_holder["state"] = replace(
+                    candidate,
+                    cases=deepcopy(cases),
+                    active_case_name=active_case,
+                    compare=None,
+                    compare_input_a=None,
+                    compare_result_a=None,
+                    status_text=f"已载入模型：{active_case}",
+                )
+            render.refresh()
+
         @ui.refreshable
         def render() -> None:
             state = state_holder["state"]
@@ -1493,6 +1516,7 @@ def main(*, native: bool = False) -> None:
                         on_exit_compare,
                         on_set_sweep_run_visible,
                         on_delete_sweep_run,
+                        on_import_model,
                     )
 
         render()
@@ -1523,6 +1547,7 @@ def render_workbench(
     on_exit_compare: Callable[[], None],
     on_set_sweep_run_visible: Callable[[str, bool], None],
     on_delete_sweep_run: Callable[[str], None],
+    on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
 ) -> None:
     """渲染全宽三栏工作台与底部 dock。"""
     bridge = ui.element("div").style("display:none")
@@ -1555,6 +1580,7 @@ def render_workbench(
         on_set_sweep_run_visible,
         on_delete_sweep_run,
         on_select_block,
+        on_import_model,
     )
     _render_command_palette(ui)
     ui.run_javascript(get_workbench_layout_js())
@@ -1670,6 +1696,7 @@ def _render_dock(
     on_set_sweep_run_visible: Callable[[str, bool], None],
     on_delete_sweep_run: Callable[[str], None],
     on_select_block: Callable[[str], None],
+    on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
 ) -> None:
     """渲染底部 dock：Watch、Sweep、工况与导出。"""
     diagnostics = build_diagnostics_model(
@@ -1916,6 +1943,42 @@ def _render_dock(
                     ui.download(svg.encode("utf-8"), "eps-topology.svg")
                     status.set_text("已生成 eps-topology.svg。")
 
+                def _download_model() -> None:
+                    active_name = state.active_case_name or "当前"
+                    try:
+                        payload = dump_model(state.cases, state.form_data, active_name)
+                    except ModelFileError as exc:
+                        status.set_text(f"模型保存失败：{exc}")
+                        return
+                    ui.download(payload.encode("utf-8"), "epsloadpath.epsmodel")
+                    status.set_text("已生成 epsloadpath.epsmodel。")
+
+                pending_model: dict[str, tuple[dict[str, dict[str, Any]], str]] = {}
+
+                def _apply_pending_model() -> None:
+                    payload = pending_model.pop("payload", None)
+                    overwrite_dialog.close()
+                    if payload is not None:
+                        on_import_model(*payload)
+
+                with ui.dialog() as overwrite_dialog, ui.card():
+                    ui.label("载入模型将覆盖当前会话中的工况和当前工作副本，是否继续？")
+                    with ui.row():
+                        ui.button("取消", on_click=overwrite_dialog.close).props("outline dense color=grey-8")
+                        ui.button("覆盖载入", on_click=_apply_pending_model).props("dense color=red-8")
+
+                async def _on_model_upload(event: Any) -> None:
+                    try:
+                        cases, active_case = load_model(await event.file.text("utf-8"))
+                    except (ModelFileError, UnicodeDecodeError) as exc:
+                        status.set_text(f"模型载入失败：{exc}")
+                        return
+                    if state.cases:
+                        pending_model["payload"] = (cases, active_case)
+                        overwrite_dialog.open()
+                    else:
+                        on_import_model(cases, active_case)
+
                 with ui.element("div").classes("dock-actions"):
                     ui.button("导出 Markdown", on_click=_download_markdown).props("outline dense size=sm color=grey-8")
                     ui.button("导出 JSON", on_click=_download_json).props("outline dense size=sm color=grey-8")
@@ -1926,6 +1989,15 @@ def _render_dock(
                     ui.button("导出拓扑 SVG", on_click=_download_topology_svg).props(
                         "outline dense size=sm color=grey-8"
                     )
+                    ui.button("保存模型 .epsmodel", on_click=_download_model).props(
+                        "outline dense size=sm color=grey-8"
+                    )
+                ui.upload(
+                    label="载入模型 .epsmodel",
+                    on_upload=_on_model_upload,
+                    max_files=1,
+                    auto_upload=True,
+                ).props("accept=.epsmodel")
 
 
 def _sweep_bounds(current: float) -> tuple[float, float]:

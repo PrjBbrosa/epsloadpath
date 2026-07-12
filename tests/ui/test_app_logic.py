@@ -211,6 +211,14 @@ def test_dock_has_diagnostics_tab_and_selection_wiring():
     assert "on_select_block" in source
 
 
+def test_export_panel_uses_model_file_dialog_and_upload():
+    source = inspect.getsource(app_module._render_dock)
+
+    assert "保存模型 .epsmodel" in source
+    assert "ui.upload" in source
+    assert "ui.dialog" in source
+
+
 def test_unpin_watch_item_removes_existing_watch():
     state = build_initial_state()
     state = pin_watch_item(
