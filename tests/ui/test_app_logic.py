@@ -203,6 +203,13 @@ def test_sweep_panel_has_csv_export():
     assert "sweep_runs_to_csv" in source
 
 
+def test_sweep_render_uses_injected_state_callback_not_page_locals():
+    source = inspect.getsource(app_module._render_dock)
+
+    assert "on_add_sweep_run(run)" in source
+    assert 'state_holder["state"]' not in source
+
+
 def test_dock_has_diagnostics_tab_and_selection_wiring():
     source = inspect.getsource(app_module._render_dock)
 

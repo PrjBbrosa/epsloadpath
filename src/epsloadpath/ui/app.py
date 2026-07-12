@@ -1400,6 +1400,12 @@ def main(*, native: bool = False) -> None:
             )
             render.refresh()
 
+        def on_add_sweep_run(run: SweepRun) -> None:
+            """追加扫描记录并刷新 dock，保留既有历史曲线。"""
+            state = state_holder["state"]
+            state_holder["state"] = replace(state, sweep_runs=[*state.sweep_runs, run])
+            render.refresh()
+
         def on_import_model(cases: dict[str, dict[str, Any]], active_case: str) -> None:
             """对已完成格式校验的模型文件做 active 工况预求解后一次性提交。"""
             state = state_holder["state"]
@@ -1516,6 +1522,7 @@ def main(*, native: bool = False) -> None:
                         on_exit_compare,
                         on_set_sweep_run_visible,
                         on_delete_sweep_run,
+                        on_add_sweep_run,
                         on_import_model,
                     )
 
@@ -1547,6 +1554,7 @@ def render_workbench(
     on_exit_compare: Callable[[], None],
     on_set_sweep_run_visible: Callable[[str, bool], None],
     on_delete_sweep_run: Callable[[str], None],
+    on_add_sweep_run: Callable[[SweepRun], None],
     on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
 ) -> None:
     """渲染全宽三栏工作台与底部 dock。"""
@@ -1580,6 +1588,7 @@ def render_workbench(
         on_set_sweep_run_visible,
         on_delete_sweep_run,
         on_select_block,
+        on_add_sweep_run,
         on_import_model,
     )
     _render_command_palette(ui)
@@ -1696,6 +1705,7 @@ def _render_dock(
     on_set_sweep_run_visible: Callable[[str, bool], None],
     on_delete_sweep_run: Callable[[str], None],
     on_select_block: Callable[[str], None],
+    on_add_sweep_run: Callable[[SweepRun], None],
     on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
 ) -> None:
     """渲染底部 dock：Watch、Sweep、工况与导出。"""
@@ -1776,11 +1786,7 @@ def _render_dock(
                                 label=f"{chosen['label']} · {len(state.sweep_runs) + 1}",
                                 df=df,
                             )
-                            state_holder["state"] = replace(
-                                state_holder["state"],
-                                sweep_runs=[*state_holder["state"].sweep_runs, run],
-                            )
-                            render.refresh()
+                            on_add_sweep_run(run)
                             return
                         status.set_text(status_text)
 
