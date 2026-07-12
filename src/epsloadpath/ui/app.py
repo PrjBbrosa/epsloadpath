@@ -856,6 +856,67 @@ body.results-stale .module-tree-metric {
   opacity: 0.45;
   transition: opacity 0.2s ease;
 }
+/* 全局按钮直角：覆盖 Quasar 默认 3px 圆角，符合精密工程风零圆角规范 */
+.q-btn {
+  border-radius: 0;
+}
+/* 诊断条目：中文块名 / 来源标签 / 报警文本之间保持清晰间距，避免文字粘连 */
+.diagnostic-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid #efece7;
+  font-size: 12px;
+}
+.diagnostic-block {
+  font-weight: 700;
+  color: #000;
+  margin-right: 8px;
+}
+.diagnostic-source {
+  color: #888;
+  font-size: 11px;
+  letter-spacing: 1px;
+  margin-right: 8px;
+}
+.diagnostic-message {
+  color: #333;
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+}
+.diagnostic-error .diagnostic-message {
+  color: #cc0000;
+}
+/* 载入模型上传控件：覆盖 Quasar 默认蓝色为全站精密工程风（白底 / 暖灰直角边框 / 黑字 / 红强调） */
+.model-upload.q-uploader {
+  width: 100%;
+  border: 1px solid #d0ccc6;
+  border-radius: 0;
+  box-shadow: none;
+  background: #ffffff;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+.model-upload .q-uploader__header {
+  background: #f2f0ed;
+  color: #000;
+}
+.model-upload .q-uploader__title,
+.model-upload .q-uploader__subtitle,
+.model-upload .q-uploader__header .q-btn {
+  color: #000;
+}
+.model-upload .q-uploader__spinner,
+.model-upload .q-spinner {
+  color: #cc0000;
+}
+.model-upload .q-uploader__progress,
+.model-upload .q-linear-progress {
+  color: #cc0000;
+}
+.model-upload .q-uploader__file {
+  border-radius: 0;
+}
 """
 
 
@@ -2147,7 +2208,7 @@ def _render_dock(
                     on_upload=_on_model_upload,
                     max_files=1,
                     auto_upload=True,
-                ).props("accept=.epsmodel")
+                ).props("accept=.epsmodel").classes("model-upload")
 
 
 def _sweep_bounds(current: float) -> tuple[float, float]:
@@ -2432,7 +2493,7 @@ def _render_watch_panel(ui: Any, state: WatchPanelState, on_unpin: Callable[[str
     with ui.element("div").classes("watch-panel"):
         ui.html('<div class="watch-header">WATCH PANEL</div>')
         if not state.items:
-            ui.label("No watched items. Click [Pin] on any value to add.").classes("text-sm text-grey-6")
+            ui.label("暂无监视项。点击任意数值旁的 PIN 添加。").classes("text-sm text-grey-6")
             return
         chip_html = ['<div class="watch-list">']
         for item in state.items:

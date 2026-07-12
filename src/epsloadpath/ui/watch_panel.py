@@ -43,7 +43,7 @@ def render_watch_panel_html(state: WatchPanelState) -> str:
     if not state.items:
         return (
             '<div style="padding:12px;color:#aaa;font-size:11px;letter-spacing:1px;">'
-            'No watched items. Click [Pin] on any value to add.</div>'
+            '暂无监视项。点击任意数值旁的 PIN 添加。</div>'
         )
     items_html = ""
     for item in state.items:

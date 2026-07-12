@@ -39,7 +39,9 @@ def test_clear():
 
 def test_render_empty_panel():
     html = render_watch_panel_html(WatchPanelState())
-    assert "Pin" in html
+    assert "暂无监视项" in html
+    assert "PIN" in html
+    assert "No watched items" not in html
 
 def test_render_panel_with_items():
     state = WatchPanelState()
