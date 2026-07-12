@@ -20,6 +20,15 @@ class ModelFileError(ValueError):
     """模型文件损坏、版本不符或内容不兼容。"""
 
 
+def _reject_non_finite(literal: str) -> float:
+    """拒绝 JSON 中的 `NaN`/`Infinity`/`-Infinity` 字面量。
+
+    标准 `json.loads` 默认接受这些非法字面量，会导致载入后输出全为 NaN
+    却无任何报警；此处在解析阶段直接拒绝（抛 ModelFileError）。
+    """
+    raise ModelFileError(f"模型文件包含非法数值字面量：{literal}")
+
+
 def _validate_case(name: object, form_data: object) -> None:
     """校验单个完整表单快照，不执行求解。"""
     if not isinstance(name, str) or not name.strip() or not isinstance(form_data, dict):
@@ -58,7 +67,7 @@ def dump_model(
 def load_model(text: str) -> tuple[dict[str, dict[str, Any]], str]:
     """完成全部校验后返回新快照；调用方负责事务式求解与状态提交。"""
     try:
-        payload = json.loads(text)
+        payload = json.loads(text, parse_constant=_reject_non_finite)
     except (TypeError, json.JSONDecodeError) as exc:
         raise ModelFileError(f"模型文件解析失败：{exc}") from exc
     if not isinstance(payload, dict) or payload.get("app") != "epsloadpath":

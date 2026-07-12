@@ -44,3 +44,30 @@ def test_load_model_rejects_bad_inputs():
     invalid_non_active["cases"]["坏工况"] = {"worm_mesh": {"torque_input_Nm": "not-a-number"}}
     with pytest.raises(ModelFileError, match="坏工况"):
         load_model(json.dumps(invalid_non_active))
+
+
+def test_load_model_rejects_nan_and_infinity_literals():
+    """P2-4：load_model 必须拒绝 NaN/Infinity 字面量而非静默放行。"""
+    good = json.loads(dump_model({}, _form(), "当前"))
+
+    nan_payload = deepcopy(good)
+    nan_payload["cases"]["当前"]["worm_mesh"]["torque_input_Nm"] = float("nan")
+    with pytest.raises(ModelFileError, match="非法数值字面量"):
+        load_model(json.dumps(nan_payload))  # 默认 allow_nan=True 产生 NaN 字面量
+
+    inf_payload = deepcopy(good)
+    inf_payload["cases"]["当前"]["worm_mesh"]["torque_input_Nm"] = float("inf")
+    with pytest.raises(ModelFileError, match="非法数值字面量"):
+        load_model(json.dumps(inf_payload))
+
+
+def test_dump_model_raises_bare_valueerror_on_non_finite():
+    """P2-4：含 NaN 的工况经 pydantic 校验后仍会在 json.dumps 抛裸 ValueError。
+
+    这正是 _download_model 需要兜底捕获 ValueError（而非仅 ModelFileError）的原因。
+    """
+    form = _form()
+    form["worm_mesh"]["torque_input_Nm"] = float("nan")
+    with pytest.raises(ValueError) as excinfo:
+        dump_model({}, form, "当前")
+    assert not isinstance(excinfo.value, ModelFileError)

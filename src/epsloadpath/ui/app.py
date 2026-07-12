@@ -1997,6 +1997,10 @@ def _render_dock(
                     except ModelFileError as exc:
                         status.set_text(f"模型保存失败：{exc}")
                         return
+                    except ValueError as exc:
+                        # 兜底：dump_model 内 json.dumps(allow_nan=False) 遇 NaN/Inf 抛裸 ValueError
+                        status.set_text(f"模型保存失败：存在非法数值（NaN/Inf），无法导出（{exc}）")
+                        return
                     ui.download(payload.encode("utf-8"), "epsloadpath.epsmodel")
                     status.set_text("已生成 epsloadpath.epsmodel。")
 

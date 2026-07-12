@@ -198,6 +198,14 @@ def test_solve_snapshot_negative_torque_raises_non_valueerror():
     assert not isinstance(excinfo.value, ValueError)
 
 
+def test_download_model_has_valueerror_fallback():
+    """P2-4：_download_model 须兜底捕获 NaN/Inf 触发的裸 ValueError，不得逃逸。"""
+    source = inspect.getsource(app_module._render_dock)
+    assert "def _download_model" in source
+    assert "except ValueError as exc:" in source
+    assert "存在非法数值" in source
+
+
 def test_enter_compare_a_solve_uses_broad_exception_catch():
     """P2-3：对比 A 端点求解须宽捕获，避免非 ValueError 异常逃逸回调。"""
     source = inspect.getsource(app_module.main)
