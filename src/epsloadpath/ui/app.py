@@ -9,6 +9,7 @@ import logging
 import os
 import tempfile
 from typing import Any, Callable, Sequence
+from uuid import uuid4
 
 from pydantic import ValidationError
 
@@ -27,7 +28,11 @@ from epsloadpath.ui.module_tree import build_module_tree_html
 from epsloadpath.ui.presets import build_default_dual_pinion_extras, build_default_stage1_input
 from epsloadpath.ui.shaft_diagram import render_shaft_svg
 from epsloadpath.ui.shaft_layout_map import build_shaft_layout
-from epsloadpath.ui.sweep import build_sweep_param_options, render_sweep_chart_html
+from epsloadpath.ui.sweep import (
+    SweepRun,
+    build_sweep_param_options,
+    render_sweep_runs_chart_html,
+)
 from epsloadpath.ui.topology import build_probe_labels_html, render_topology_html, get_topology_bind_js
 from epsloadpath.ui.topology_model import get_dual_pinion_scene
 from epsloadpath.ui.topology_svg_export import export_topology_svg
@@ -870,6 +875,7 @@ class WorkbenchState:
     compare: CompareState | None = None
     compare_input_a: DualPinionInput | None = None
     compare_result_a: DualPinionResult | None = None
+    sweep_runs: list[SweepRun] = field(default_factory=list)
 
 
 def build_initial_state() -> WorkbenchState:
@@ -1155,6 +1161,7 @@ def _build_computed_state(
         compare_result_a=(
             None if clear_case_context or previous_state is None else previous_state.compare_result_a
         ),
+        sweep_runs=[] if clear_case_context or previous_state is None else list(previous_state.sweep_runs),
     )
 
 
@@ -1181,6 +1188,7 @@ def _preserve_last_success_state(
         compare=previous_state.compare,
         compare_input_a=previous_state.compare_input_a,
         compare_result_a=previous_state.compare_result_a,
+        sweep_runs=list(previous_state.sweep_runs),
     )
 
 
@@ -1368,6 +1376,27 @@ def main(*, native: bool = False) -> None:
             )
             render.refresh()
 
+        def on_set_sweep_run_visible(run_id: str, visible: bool) -> None:
+            """更新一条扫描记录的可见性。"""
+            state = state_holder["state"]
+            state_holder["state"] = replace(
+                state,
+                sweep_runs=[
+                    replace(run, visible=visible) if run.id == run_id else run
+                    for run in state.sweep_runs
+                ],
+            )
+            render.refresh()
+
+        def on_delete_sweep_run(run_id: str) -> None:
+            """删除一条扫描记录，不影响当前工况或其他 run。"""
+            state = state_holder["state"]
+            state_holder["state"] = replace(
+                state,
+                sweep_runs=[run for run in state.sweep_runs if run.id != run_id],
+            )
+            render.refresh()
+
         @ui.refreshable
         def render() -> None:
             state = state_holder["state"]
@@ -1460,6 +1489,8 @@ def main(*, native: bool = False) -> None:
                         on_delete_case,
                         on_enter_compare,
                         on_exit_compare,
+                        on_set_sweep_run_visible,
+                        on_delete_sweep_run,
                     )
 
         render()
@@ -1488,6 +1519,8 @@ def render_workbench(
     on_delete_case: Callable[[str], None],
     on_enter_compare: Callable[[str | None, str | None], None],
     on_exit_compare: Callable[[], None],
+    on_set_sweep_run_visible: Callable[[str, bool], None],
+    on_delete_sweep_run: Callable[[str], None],
 ) -> None:
     """渲染全宽三栏工作台与底部 dock。"""
     bridge = ui.element("div").style("display:none")
@@ -1517,6 +1550,8 @@ def render_workbench(
         on_delete_case,
         on_enter_compare,
         on_exit_compare,
+        on_set_sweep_run_visible,
+        on_delete_sweep_run,
     )
     _render_command_palette(ui)
     ui.run_javascript(get_workbench_layout_js())
@@ -1629,6 +1664,8 @@ def _render_dock(
     on_delete_case: Callable[[str], None],
     on_enter_compare: Callable[[str | None, str | None], None],
     on_exit_compare: Callable[[], None],
+    on_set_sweep_run_visible: Callable[[str, bool], None],
+    on_delete_sweep_run: Callable[[str], None],
 ) -> None:
     """渲染底部 dock：Watch、Sweep、工况与导出。"""
     with ui.element("div").classes("workbench-dock"):
@@ -1658,11 +1695,15 @@ def _render_dock(
                     ui.label("当前 graph 没有可直接 set_input 的数值静态端口。").classes("text-sm text-grey-6")
                 else:
                     labels = [option["label"] for option in options]
-                    selected_param = ui.select(labels, value=labels[0], label="扫描参数").props("outlined dense")
+                    last_path = state.sweep_runs[-1].param_path if state.sweep_runs else ""
+                    selected_label = next(
+                        (option["label"] for option in options if option["label"] == last_path),
+                        labels[0],
+                    )
+                    selected_param = ui.select(labels, value=selected_label, label="扫描参数").props("outlined dense")
                     with ui.element("div").classes("sweep-canvas-frame"):
-                        chart_box = ui.html('<div class="dock-status">选择参数后执行扫描。</div>').classes(
-                            "sweep-chart"
-                        )
+                        initial_chart = render_sweep_runs_chart_html(state.sweep_runs, selected_label)
+                        chart_box = ui.html(initial_chart).classes("sweep-chart")
                     status = ui.label("").classes("dock-status")
 
                     def _run_sweep() -> None:
@@ -1687,14 +1728,44 @@ def _render_dock(
                             steps=7,
                             watch_items=watch_items,
                         )
-                        chart_html, status_text = _run_sweep_safely(
-                            graph_factory, config, chosen["param"], chosen["label"]
-                        )
-                        if chart_html is not None:
-                            chart_box.set_content(chart_html)
+                        df, status_text = _run_sweep_safely(graph_factory, config, chosen["label"])
+                        if df is not None:
+                            run = SweepRun(
+                                id=uuid4().hex,
+                                target_block=chosen["block_id"],
+                                target_param=chosen["param"],
+                                param_path=chosen["label"],
+                                label=f"{chosen['label']} · {len(state.sweep_runs) + 1}",
+                                df=df,
+                            )
+                            state_holder["state"] = replace(
+                                state_holder["state"],
+                                sweep_runs=[*state_holder["state"].sweep_runs, run],
+                            )
+                            render.refresh()
+                            return
                         status.set_text(status_text)
 
                     ui.button("执行扫描", on_click=_run_sweep).props("dense size=sm color=red-8")
+                    if state.sweep_runs:
+                        ui.html('<div class="subgroup-title">扫描记录</div>')
+                        for run in state.sweep_runs:
+                            is_overlayable = run.param_path == selected_label
+                            row_class = "sweep-run-row" if is_overlayable else "sweep-run-row text-grey-5"
+                            with ui.element("div").classes(row_class):
+                                ui.checkbox(
+                                    run.label,
+                                    value=run.visible,
+                                    on_change=lambda event, run_id=run.id: on_set_sweep_run_visible(
+                                        run_id, bool(event.value)
+                                    ),
+                                ).props("dense")
+                                if not is_overlayable:
+                                    ui.label("x 参数不同，不可叠加").classes("text-xs text-grey-6")
+                                ui.button(
+                                    "删除",
+                                    on_click=lambda _event, run_id=run.id: on_delete_sweep_run(run_id),
+                                ).props("flat dense size=sm color=grey-8")
 
             with ui.element("div").classes("dock-panel").props("data-dock-panel=cases"):
                 ui.html('<div class="subgroup-title">Cases</div>')
@@ -1828,15 +1899,14 @@ def _sweep_bounds(current: float) -> tuple[float, float]:
 def _run_sweep_safely(
     graph_factory: Callable[[], Any],
     config: SweepConfig,
-    param: str,
     label: str,
-) -> tuple[str | None, str]:
-    """执行扫描并捕获失败，返回图表 HTML 与状态文案。"""
+) -> tuple[Any | None, str]:
+    """执行扫描并捕获失败，返回 DataFrame 与状态文案。"""
     try:
         df = execute_sweep(graph_factory, config)
     except Exception as exc:  # noqa: BLE001 UI 回调内需要把求解失败降级为状态文案。
         return None, f"扫描失败：{exc}"
-    return render_sweep_chart_html(df, param), f"已完成 {label} 扫描，共 {len(df)} 点。"
+    return df, f"已完成 {label} 扫描，共 {len(df)} 点。"
 
 
 def _watch_export_disabled(watch_state: WatchPanelState) -> bool:

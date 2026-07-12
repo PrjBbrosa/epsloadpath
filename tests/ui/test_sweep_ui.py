@@ -18,3 +18,34 @@ def test_sweep_chart_html_multiple_series():
     html = render_sweep_chart_html(df, x_param="torque_Nm")
     assert "motor.T" in html
     assert "brg.Fy" in html
+
+
+def test_sweep_runs_overlay_only_same_param_and_visible():
+    from epsloadpath.ui.sweep import SweepRun, overlayable_runs, render_sweep_runs_chart_html
+
+    df = pd.DataFrame({"param": [1.0, 2.0], "out": [10.0, 20.0]})
+    runs = [
+        SweepRun("r1", "a", "param", "a.param", "run1", df, True),
+        SweepRun("r2", "a", "param", "a.param", "run2", df * 2, True),
+        SweepRun("r3", "a", "param", "a.param", "hidden", df, False),
+        SweepRun("r4", "c", "param", "c.param", "other-x", df, True),
+    ]
+
+    assert [run.id for run in overlayable_runs(runs, "a.param")] == ["r1", "r2"]
+    html = render_sweep_runs_chart_html(runs, "a.param")
+    assert "run1" in html and "run2" in html
+    assert "hidden" not in html and "other-x" not in html
+    assert 'data-sweep-output="out"' in html
+
+
+def test_sweep_runs_render_one_chart_per_output():
+    from epsloadpath.ui.sweep import SweepRun, render_sweep_runs_chart_html
+
+    df = pd.DataFrame({"param": [1.0, 2.0], "force": [10.0, 20.0], "torque": [2.0, 4.0]})
+    html = render_sweep_runs_chart_html(
+        [SweepRun("r1", "a", "param", "a.param", "run1", df)],
+        "a.param",
+    )
+
+    assert html.count("data-sweep-output=") == 2
+    assert "force" in html and "torque" in html

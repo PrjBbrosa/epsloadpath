@@ -180,6 +180,22 @@ def test_compare_state_caches_a_result_and_reuses_current_b_result():
     assert app_module._compare_summary_for_state(state) is not None
 
 
+def test_recalculate_preserves_sweep_runs_but_reset_clears_them():
+    from epsloadpath.ui.sweep import SweepRun
+    import pandas as pd
+
+    state = build_initial_state()
+    state.sweep_runs = [
+        SweepRun("run", "motor", "torque_input_Nm", "motor.torque_input_Nm", "run", pd.DataFrame(), True)
+    ]
+
+    recalculated = recalculate_from_form_data(deepcopy(state.form_data), state)
+    reset = reset_to_default_state(recalculated)
+
+    assert len(recalculated.sweep_runs) == 1
+    assert reset.sweep_runs == []
+
+
 def test_unpin_watch_item_removes_existing_watch():
     state = build_initial_state()
     state = pin_watch_item(
@@ -449,7 +465,7 @@ def test_run_sweep_safely_catches_failure():
         steps=3,
         watch_items=[WatchItem("motor", "output_torque_Nm", None, "motor.output_torque_Nm")],
     )
-    chart, status = _run_sweep_safely(boom_factory, config, "x", "motor.x")
+    chart, status = _run_sweep_safely(boom_factory, config, "motor.x")
 
     assert chart is None
     assert "扫描失败" in status

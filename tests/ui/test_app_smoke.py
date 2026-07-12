@@ -46,7 +46,8 @@ def test_dock_render_wires_sweep_to_dual_pinion_graph():
 
     assert "build_sweep_param_options" in src
     assert "_run_sweep_safely" in src
-    assert "render_sweep_chart_html" in helper_src
+    assert "render_sweep_runs_chart_html" in src
+    assert "return df" in helper_src
     assert "execute_sweep" in helper_src
     assert "_build_dual_pinion_graph_structure" in src
     assert "_set_static_inputs" in src
