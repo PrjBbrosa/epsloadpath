@@ -1,5 +1,14 @@
 import pandas as pd
+import epsloadpath.ui.sweep as sweep_module
 from epsloadpath.ui.sweep import render_sweep_chart_html
+
+
+def test_sweep_module_docstring_describes_actual_implementation():
+    """模块 docstring 应如实描述手写 SVG + CSV，而非 Plotly。"""
+    doc = sweep_module.__doc__ or ""
+    assert "Plotly" not in doc
+    assert "SVG" in doc
+    assert "CSV" in doc
 
 
 def test_sweep_chart_html_contains_safe_svg():
