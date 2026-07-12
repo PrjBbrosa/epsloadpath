@@ -28,6 +28,8 @@ from epsloadpath.ui.shaft_diagram import render_shaft_svg
 from epsloadpath.ui.shaft_layout_map import build_shaft_layout
 from epsloadpath.ui.sweep import build_sweep_param_options, render_sweep_chart_html
 from epsloadpath.ui.topology import render_topology_html, get_topology_bind_js
+from epsloadpath.ui.topology_model import get_dual_pinion_scene
+from epsloadpath.ui.topology_svg_export import export_topology_svg
 from epsloadpath.ui.topology_interaction import (
     BEARING_WATCH_MAP,
     DetailModel,
@@ -1379,6 +1381,21 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
                     )
                     status.set_text("已生成 watch.csv。")
 
+                def _download_topology_svg() -> None:
+                    values = (
+                        build_dual_topology_block_values(state.dual_result)
+                        if state.dual_result is not None
+                        else {}
+                    )
+                    flags = (
+                        build_block_warning_flags(state.dual_input_data, state.dual_result)
+                        if state.dual_result is not None
+                        else {}
+                    )
+                    svg = export_topology_svg(get_dual_pinion_scene(), values, flags)
+                    ui.download(svg.encode("utf-8"), "eps-topology.svg")
+                    status.set_text("已生成 eps-topology.svg。")
+
                 with ui.element("div").classes("dock-actions"):
                     ui.button("导出 Markdown", on_click=_download_markdown).props("outline dense size=sm color=grey-8")
                     ui.button("导出 JSON", on_click=_download_json).props("outline dense size=sm color=grey-8")
@@ -1386,6 +1403,9 @@ def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]
                     if _watch_export_disabled(state.watch_state):
                         watch_csv_props += " disable"
                     ui.button("导出 Watch CSV", on_click=_download_watch_csv).props(watch_csv_props)
+                    ui.button("导出拓扑 SVG", on_click=_download_topology_svg).props(
+                        "outline dense size=sm color=grey-8"
+                    )
 
 
 def _sweep_bounds(current: float) -> tuple[float, float]:
