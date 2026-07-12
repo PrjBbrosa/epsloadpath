@@ -973,6 +973,21 @@ def is_state_dirty(state: WorkbenchState) -> bool:
     return state.form_data != state.solved_form_snapshot
 
 
+def can_save_current_case(state: WorkbenchState) -> bool:
+    """非 dirty 状态下当前工况是否可直接保存。
+
+    判据：存在有效求解结果，且当前表单等于最近一次成功求解快照。
+    据此即使残留历史错误横幅（如载入损坏 `.epsmodel` 仅写入 error_message
+    而未改动仍然有效的解），也应允许保存当前有效工况，而不是以残留
+    error_message 误判失败。
+    """
+    return (
+        state.dual_result is not None
+        and state.solved_form_snapshot is not None
+        and state.form_data == state.solved_form_snapshot
+    )
+
+
 def status_chip_text(state: WorkbenchState) -> str:
     """状态 chip 文案：错误优先，其次脏状态，最后沿用求解状态。"""
     if state.error_message:
@@ -1281,23 +1296,33 @@ def main(*, native: bool = False) -> None:
             if not saved_name:
                 return
             state = state_holder["state"]
-            candidate = (
-                recalculate_from_form_data(deepcopy(state.form_data), state)
-                if is_state_dirty(state)
-                else state
-            )
-            if candidate.error_message:
-                state_holder["state"] = replace(
-                    state,
-                    error_message=f"工况保存失败：{candidate.error_message}",
-                    status_text="工况保存失败",
-                )
+            if is_state_dirty(state):
+                # dirty：先事务式重算，失败则拒绝保存
+                candidate = recalculate_from_form_data(deepcopy(state.form_data), state)
+                if candidate.error_message:
+                    state_holder["state"] = replace(
+                        state,
+                        error_message=f"工况保存失败：{candidate.error_message}",
+                        status_text="工况保存失败",
+                    )
+                    render.refresh()
+                    return
+            elif can_save_current_case(state):
+                # 非 dirty 且有有效解：可直接保存，忽略残留历史 error_message
+                candidate = state
             else:
                 state_holder["state"] = replace(
-                    candidate,
-                    cases=save_case(candidate.cases, saved_name, candidate.form_data),
-                    active_case_name=saved_name,
+                    state,
+                    error_message="工况保存失败：当前无有效求解结果",
+                    status_text="工况保存失败",
                 )
+                render.refresh()
+                return
+            state_holder["state"] = replace(
+                candidate,
+                cases=save_case(candidate.cases, saved_name, candidate.form_data),
+                active_case_name=saved_name,
+            )
             render.refresh()
 
         def on_load_case(name: str) -> None:

@@ -158,6 +158,28 @@ def test_recalculate_and_failure_preserve_case_context():
         assert candidate.compare == CompareState("基准", "高载")
 
 
+def test_can_save_current_case_ignores_residual_error_banner():
+    """P2-2：非 dirty 有效解即可保存，残留历史 error_message 不应阻塞。"""
+    from dataclasses import replace
+
+    state = build_initial_state()
+    assert app_module.can_save_current_case(state) is True
+
+    # 模拟载入损坏 .epsmodel 失败后：仅写入 error_message，有效解仍在、表单未变
+    with_error = replace(state, error_message="模型载入失败：坏文件", status_text="模型载入失败")
+    assert app_module.is_state_dirty(with_error) is False
+    assert app_module.can_save_current_case(with_error) is True
+
+    # dirty（表单偏离已求解快照）不走此分支
+    dirty = build_initial_state()
+    dirty.form_data["worm_mesh"]["torque_input_Nm"] = 99.0
+    assert app_module.can_save_current_case(dirty) is False
+
+    # 无有效解不可保存
+    no_result = replace(state, dual_result=None)
+    assert app_module.can_save_current_case(no_result) is False
+
+
 def test_reset_preserves_named_cases_but_clears_case_context():
     state = build_initial_state()
     state.cases = save_case({}, "基准", state.form_data)
