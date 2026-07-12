@@ -109,6 +109,73 @@ def get_form_commit_bind_js(bridge_element_id: int) -> str:
 """
 
 
+def get_command_palette_js(bridge_element_id: int) -> str:
+    """返回命令面板当前 DOM 的过滤、焦点和选择控制器。"""
+    return f"""
+(function() {{
+  var palette = document.getElementById('command-palette');
+  if (!palette) return;
+  palette.dataset.bridgeId = '{bridge_element_id}';
+  var input = palette.querySelector('input');
+  var list = palette.querySelector('.palette-list');
+  if (!input || !list) return;
+  var active = 0;
+  function items() {{ return Array.prototype.slice.call(list.querySelectorAll('.palette-item')); }}
+  function visible() {{ return items().filter(function(el) {{ return el.style.display !== 'none'; }}); }}
+  function highlight() {{
+    var candidates = visible();
+    items().forEach(function(el) {{ el.classList.remove('active'); }});
+    if (!candidates.length) return;
+    active = Math.max(0, Math.min(active, candidates.length - 1));
+    candidates[active].classList.add('active');
+  }}
+  function filter() {{
+    var query = input.value.toLowerCase();
+    items().forEach(function(el) {{
+      var haystack = (el.dataset.cn + ' ' + el.dataset.en + ' ' + el.dataset.blockId).toLowerCase();
+      el.style.display = haystack.indexOf(query) >= 0 ? '' : 'none';
+    }});
+    active = 0;
+    highlight();
+  }}
+  function open() {{
+    palette.style.display = 'flex';
+    input.value = '';
+    filter();
+    input.focus();
+  }}
+  function close() {{ palette.style.display = 'none'; }}
+  function choose() {{
+    var candidates = visible();
+    if (!candidates.length) return;
+    var blockId = candidates[active].dataset.blockId;
+    close();
+    if (window.__epsCenterOnNode) window.__epsCenterOnNode(blockId);
+    var bridge = getHtmlElement(Number(palette.dataset.bridgeId));
+    if (bridge) bridge.dispatchEvent(new CustomEvent('palette_select_event', {{
+      detail: {{blockId: blockId}}, bubbles: true
+    }}));
+  }}
+  window.__epsPaletteActions = {{
+    isOpen: function() {{ return palette.style.display === 'flex'; }},
+    open: open,
+    close: close,
+    move: function(delta) {{ active += delta; highlight(); }},
+    choose: choose
+  }};
+  if (palette.dataset.epsPaletteBound === '1') return;
+  palette.dataset.epsPaletteBound = '1';
+  input.addEventListener('input', filter);
+  list.addEventListener('click', function(event) {{
+    var item = event.target.closest('.palette-item');
+    if (!item) return;
+    active = visible().indexOf(item);
+    choose();
+  }});
+}})();
+"""
+
+
 def get_viewport_matrix_js() -> str:
     """返回拓扑视口矩阵脚本，管理 ``{k, tx, ty, kFit}`` 状态。"""
     return """
@@ -285,11 +352,47 @@ def get_viewport_matrix_js() -> str:
   }
 
   window.__epsViewportKeyHandler = function(event) {
+    var paletteActions = window.__epsPaletteActions;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (paletteActions) paletteActions.open();
+      return;
+    }
+    if (window.__epsPaletteActions && window.__epsPaletteActions.isOpen()) {
+      if (event.key === 'Escape') paletteActions.close();
+      else if (event.key === 'ArrowDown') paletteActions.move(1);
+      else if (event.key === 'ArrowUp') paletteActions.move(-1);
+      else if (event.key === 'Enter') paletteActions.choose();
+      if (['Escape', 'ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     var tag = event.target && event.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ||
         (event.target && event.target.isContentEditable)) return;
     if ((event.key === 'f' || event.key === 'F') && window.__epsViewportActions) {
+      event.preventDefault();
       window.__epsViewportActions.fit();
+      return;
+    }
+    if ((event.key === '+' || event.key === '=') && window.__epsViewportActions) {
+      event.preventDefault();
+      window.__epsViewportActions.zoomIn();
+      return;
+    }
+    if (event.key === '-' && window.__epsViewportActions) {
+      event.preventDefault();
+      window.__epsViewportActions.zoomOut();
+      return;
+    }
+    if (event.key === 'Escape') {
+      var bridge = document.querySelector('[data-topo-bridge]');
+      if (!bridge) return;
+      bridge.dispatchEvent(new CustomEvent('block_event', {
+        detail: {blockId: '', clickType: 'escape'}, bubbles: true
+      }));
     }
   };
   if (!window.__epsViewportKeyBound) {

@@ -113,6 +113,30 @@ def test_viewport_binds_fit_key_with_input_bypass():
     assert "INPUT" in js and "TEXTAREA" in js and "SELECT" in js
 
 
+def test_viewport_keydown_covers_palette_zoom_and_escape():
+    """键盘只由视口路由分派，palette 优先且 Ctrl/Cmd+K 不受输入焦点限制。"""
+    js = get_viewport_matrix_js()
+
+    assert "event.key === '+'" in js and "event.key === '-'" in js
+    assert "clickType: 'escape'" in js
+    assert "__epsPaletteActions.isOpen()" in js
+    assert "isContentEditable" in js
+    assert "event.key.toLowerCase() === 'k'" in js and "event.ctrlKey || event.metaKey" in js
+
+
+def test_command_palette_js_filters_and_dispatches_to_current_bridge():
+    """命令面板只维护当前 DOM；键盘监听必须继续由视口路由统一处理。"""
+    from epsloadpath.ui.workbench_layout import get_command_palette_js
+
+    js = get_command_palette_js(bridge_element_id=9)
+
+    assert "palette_select_event" in js
+    assert "__epsCenterOnNode" in js
+    assert "__epsPaletteActions" in js and "move:" in js and "choose:" in js
+    assert "document.addEventListener('keydown'" not in js
+    assert "palette.dataset.epsPaletteBound" in js
+
+
 def test_viewport_restores_explicit_node_center_intent_after_refresh():
     """命令面板的定位请求不依赖伪造 panned 标记，下一次 refresh 要重放。"""
     js = get_viewport_matrix_js()

@@ -34,12 +34,14 @@ from epsloadpath.ui.topology_interaction import (
     BEARING_WATCH_MAP,
     BLOCK_TITLES,
     DetailModel,
+    SELECTABLE_BLOCKS,
     DrawerOutputRow,
     SummaryEntry,
     TopologySelectionState,
     SHAFT_DETAIL_BLOCKS,
     _build_block_input_info_from_graph,
     build_bearing_fix_flags,
+    build_palette_entries,
     build_block_warning_flags,
     build_dual_detail_model,
     build_dual_pinion_block_results,
@@ -55,6 +57,7 @@ from epsloadpath.ui.workbench_layout import (
     build_zoom_toolbar_html,
     get_dock_unpin_bind_js,
     get_form_commit_bind_js,
+    get_command_palette_js,
     get_module_tree_bind_js,
     get_viewport_matrix_js,
     get_workbench_layout_js,
@@ -520,6 +523,52 @@ body {
 .breadcrumb-sep { color: #aaaaaa; }
 .breadcrumb-cur { font-weight: 700; }
 .shaft-detail-svg { padding: 16px; overflow: auto; }
+#command-palette {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: none;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgba(0, 0, 0, 0.18);
+}
+.palette-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 96px));
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #d0ccc6;
+  border-radius: 0;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+.palette-input {
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-bottom: 1px solid #d0ccc6;
+  border-radius: 0;
+  box-sizing: border-box;
+  font: inherit;
+}
+.palette-list { overflow: auto; padding: 6px; }
+.palette-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 0;
+  background: #ffffff;
+  color: #000000;
+  text-align: left;
+  cursor: pointer;
+}
+.palette-item.active,
+.palette-item:hover { background: #faf3f0; }
+.palette-item-en { color: #888888; font-family: "SF Mono", "Fira Code", "Consolas", monospace; font-size: 11px; }
 .topology-stage {
   display: grid;
   gap: 0;
@@ -1168,6 +1217,23 @@ def main(*, native: bool = False) -> None:
                 )
                 render.refresh()
 
+            def on_palette_select_block(block_id: str) -> None:
+                """命令面板跳转必须保持目标选中，不能复用单击的 toggle 语义。"""
+                if block_id not in SELECTABLE_BLOCKS:
+                    return
+                selection = state_holder["state"].selection
+                state_holder["state"] = replace(
+                    state_holder["state"],
+                    selection=replace(
+                        selection,
+                        selected_block_id=block_id,
+                        linked_group=None,
+                        view_mode="topology",
+                        detail_block_id=None,
+                    ),
+                )
+                render.refresh()
+
             def on_view_back() -> None:
                 state_holder["state"] = handle_topology_event(
                     state_holder["state"],
@@ -1201,6 +1267,7 @@ def main(*, native: bool = False) -> None:
                         on_form_commit,
                         on_select_group,
                         on_select_block,
+                        on_palette_select_block,
                         _handle_bridge_event,
                         on_view_back,
                         on_pin,
@@ -1222,20 +1289,27 @@ def render_workbench(
     on_form_commit: Callable[[], None],
     on_select_group: Callable[[str], None],
     on_select_block: Callable[[str], None],
+    on_palette_select_block: Callable[[str], None],
     topology_bridge_handler: Callable[[Any], None],
     on_view_back: Callable[[], None],
     on_pin: Callable[[WatchItem], None],
     on_unpin: Callable[[str], None],
 ) -> None:
     """渲染全宽三栏工作台与底部 dock。"""
+    bridge = ui.element("div").style("display:none")
+    bridge.props('data-topo-bridge="1"')
+    bridge.on("block_event", topology_bridge_handler, ["detail"])
+    bridge.on("palette_select_event", lambda e: on_palette_select_block(_parse_tree_event_block_id(e.args)), ["detail"])
     with ui.element("div").classes("workbench-cols"):
         _render_input_column(ui, state, on_recalculate, on_form_commit, on_select_group, on_select_block)
         ui.html('<div class="wb-handle" data-resize="left"><span class="wb-handle-grip"></span></div>')
-        _render_topology_column(ui, state, linked_block_ids, topology_bridge_handler, on_view_back)
+        _render_topology_column(ui, state, linked_block_ids, bridge.id, on_view_back)
         ui.html('<div class="wb-handle" data-resize="right"><span class="wb-handle-grip"></span></div>')
         _render_detail_column(ui, state, detail_model, summary, on_pin, on_select_block)
     _render_dock(ui, state, on_unpin)
+    _render_command_palette(ui)
     ui.run_javascript(get_workbench_layout_js())
+    ui.run_javascript(get_command_palette_js(bridge.id))
     ui.run_javascript(get_viewport_matrix_js())
 
 
@@ -1265,7 +1339,7 @@ def _render_topology_column(
     ui: Any,
     state: WorkbenchState,
     linked_block_ids: tuple[str, ...],
-    bridge_handler: Callable[[Any], None],
+    bridge_element_id: int,
     on_view_back: Callable[[], None],
 ) -> None:
     """渲染三栏中间拓扑列。"""
@@ -1294,9 +1368,7 @@ def _render_topology_column(
                 probes = build_probe_labels_html(state.watch_state)
                 if probes:
                     ui.html(probes)
-        bridge = ui.element("div").style("display:none")
-        bridge.on("block_event", bridge_handler, ["detail"])
-        bind_js = get_topology_bind_js(bridge.id)
+        bind_js = get_topology_bind_js(bridge_element_id)
         ui.run_javascript(bind_js)
 
 
@@ -1313,6 +1385,28 @@ def _render_shaft_detail_view(ui: Any, state: WorkbenchState, on_back: Callable[
             ui.html(f'<div class="shaft-detail-svg">{render_shaft_svg(layout)}</div>')
         else:
             ui.html('<div class="dock-status">该轴暂无详图数据。</div>')
+
+
+def _render_command_palette(ui: Any) -> None:
+    """渲染命令面板静态 DOM；事件和键盘处理由客户端脚本统一管理。"""
+    items = []
+    for entry in build_palette_entries():
+        block_id = escape(entry["block_id"], quote=True)
+        label_cn = escape(entry["label_cn"])
+        label_en = escape(entry["label_en"])
+        items.append(
+            f'<button class="palette-item" type="button" data-block-id="{block_id}" '
+            f'data-cn="{escape(entry["label_cn"], quote=True)}" '
+            f'data-en="{escape(entry["label_en"], quote=True)}">'
+            f'<span>{label_cn}</span><span class="palette-item-en">{label_en or block_id}</span></button>'
+        )
+    ui.html(
+        '<div id="command-palette" role="dialog" aria-label="跳转模块">'
+        '<div class="palette-dialog">'
+        '<input class="palette-input" type="text" placeholder="输入模块名称或 block_id">'
+        f'<div class="palette-list">{"".join(items)}</div>'
+        "</div></div>"
+    )
 
 
 def _render_dock(ui: Any, state: WorkbenchState, on_unpin: Callable[[str], None]) -> None:

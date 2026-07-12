@@ -117,6 +117,19 @@ def test_selectable_blocks_cover_compute_and_reaction_nodes():
     assert SELECTABLE_BLOCKS.isdisjoint(structural_nodes)
 
 
+def test_palette_entries_cover_current_scene_blocks_only():
+    """命令面板候选应与当前 scene 一一对应，不能引用历史标题 id。"""
+    from epsloadpath.ui.topology_interaction import build_palette_entries
+    from epsloadpath.ui.topology_model import get_dual_pinion_scene
+
+    entries = build_palette_entries()
+    expected = {node.block_id for node in get_dual_pinion_scene().nodes if node.block_id}
+
+    assert {entry["block_id"] for entry in entries} == expected
+    assert all(entry["label_cn"] and "label_en" in entry for entry in entries)
+    assert "helical_rack" not in expected
+
+
 def test_reduce_selection_click_selects_and_toggles():
     state = TopologySelectionState()
 

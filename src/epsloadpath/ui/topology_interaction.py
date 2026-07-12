@@ -18,6 +18,7 @@ from epsloadpath.schemas.inputs import Stage1Input
 from epsloadpath.schemas.outputs import Stage1Result
 from epsloadpath.ui.detail_drawer import DrawerContent, build_drawer_content
 from epsloadpath.ui.detail_metrics import key_metrics_for_block
+from epsloadpath.ui.topology_model import get_dual_pinion_scene
 
 
 BEARING_WATCH_MAP: dict[str, tuple[str, str]] = {
@@ -119,6 +120,19 @@ SHAFT_DETAIL_BLOCKS: tuple[str, ...] = (
     "worm_shaft",
     "wheel_shaft",
 )
+
+
+def build_palette_entries() -> list[dict[str, str]]:
+    """构造命令面板候选；每项都来自可被视口定位的当前场景节点。"""
+    return [
+        {
+            "block_id": node.block_id,
+            "label_cn": node.label_cn,
+            "label_en": node.label_en,
+        }
+        for node in get_dual_pinion_scene().nodes
+        if node.block_id is not None
+    ]
 
 
 @dataclass(slots=True)
