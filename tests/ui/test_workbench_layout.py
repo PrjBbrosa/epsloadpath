@@ -193,6 +193,17 @@ def test_form_commit_bridge_js_binds_commit_and_stale_feedback():
     assert "getHtmlElement(Number(bridgeId))" in js
 
 
+def test_form_commit_bridge_js_yields_to_action_button_clicks():
+    """P2-1：焦点转向操作按钮时 focusout 不得触发重算，避免与 click 竞态。"""
+    js = get_form_commit_bind_js(bridge_element_id=7)
+
+    assert "isActionButton(event.relatedTarget)" in js
+    assert "closest('.q-btn')" in js
+    assert "lastButtonPointerDownAt" in js
+    assert "addEventListener('pointerdown'" in js
+    assert "event.timeStamp - lastButtonPointerDownAt < 350" in js
+
+
 def test_layout_js_clears_stale_flag_on_rerender():
     """每次重渲染后清除结果过期置灰。"""
     js = get_workbench_layout_js()

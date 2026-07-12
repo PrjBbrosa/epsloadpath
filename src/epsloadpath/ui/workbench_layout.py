@@ -72,6 +72,14 @@ def get_form_commit_bind_js(bridge_element_id: int) -> str:
 
     逐键只做纯 JS 置灰（避免服务端 refresh 摧毁输入焦点），
     提交事件才回到服务端触发重算。
+
+    竞态修复（P2-1）：当输入框因点击操作按钮（``.q-btn``）而失焦时，
+    focusout 不再触发服务端 form_commit 重算，避免 refresh 整树替换 DOM
+    抢在按钮 click 之前把按钮 detach 掉导致点击丢失。此时按钮自身的服务端
+    动作（恢复示例/重新计算/保存工况等）会读取 ``state.form_data``（由逐键
+    ``on_change`` 保持实时）并自带 refresh，无需再由 focusout 触发一次重算。
+    使用 ``relatedTarget`` 判定焦点去向，并以“近期按钮 pointerdown 时间戳”
+    兜底（覆盖点击按钮不置焦的浏览器场景）。
     """
     return f"""
 (function() {{
@@ -80,8 +88,12 @@ def get_form_commit_bind_js(bridge_element_id: int) -> str:
   panel.dataset.commitBridgeId = '{bridge_element_id}';
   if (document.body.dataset.epsFormCommitBound === '1') return;
   document.body.dataset.epsFormCommitBound = '1';
+  var lastButtonPointerDownAt = -1e9;
   function inPanel(target) {{
     return Boolean(target && target.closest && target.closest('.selected-input-panel'));
+  }}
+  function isActionButton(target) {{
+    return Boolean(target && target.closest && target.closest('.q-btn'));
   }}
   function emitCommit(target) {{
     var owner = target.closest('.selected-input-panel');
@@ -90,6 +102,11 @@ def get_form_commit_bind_js(bridge_element_id: int) -> str:
     if (!bridge) {{ console.warn('form commit bridge not found'); return; }}
     bridge.dispatchEvent(new CustomEvent('form_commit_event', {{ detail: {{}}, bubbles: true }}));
   }}
+  document.addEventListener('pointerdown', function(event) {{
+    if (isActionButton(event.target)) {{
+      lastButtonPointerDownAt = event.timeStamp;
+    }}
+  }}, true);
   document.addEventListener('input', function(event) {{
     if (!inPanel(event.target)) return;
     document.body.classList.add('results-stale');
@@ -99,6 +116,9 @@ def get_form_commit_bind_js(bridge_element_id: int) -> str:
   }});
   document.addEventListener('focusout', function(event) {{
     if (!inPanel(event.target)) return;
+    // 焦点转向操作按钮：放行按钮 click，不触发 focusout 重算，避免 refresh 摧毁按钮
+    if (isActionButton(event.relatedTarget)) return;
+    if (event.timeStamp - lastButtonPointerDownAt < 350) return;
     emitCommit(event.target);
   }});
   document.addEventListener('keydown', function(event) {{
