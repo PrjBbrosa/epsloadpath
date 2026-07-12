@@ -1428,6 +1428,16 @@ def main(*, native: bool = False) -> None:
                 )
             render.refresh()
 
+        def on_model_error(message: str) -> None:
+            """显示模型导入失败横幅，但不改变当前求解、工况和扫描数据。"""
+            state = state_holder["state"]
+            state_holder["state"] = replace(
+                state,
+                error_message=f"模型载入失败：{message}",
+                status_text="模型载入失败",
+            )
+            render.refresh()
+
         @ui.refreshable
         def render() -> None:
             state = state_holder["state"]
@@ -1524,6 +1534,7 @@ def main(*, native: bool = False) -> None:
                         on_delete_sweep_run,
                         on_add_sweep_run,
                         on_import_model,
+                        on_model_error,
                     )
 
         render()
@@ -1556,6 +1567,7 @@ def render_workbench(
     on_delete_sweep_run: Callable[[str], None],
     on_add_sweep_run: Callable[[SweepRun], None],
     on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
+    on_model_error: Callable[[str], None],
 ) -> None:
     """渲染全宽三栏工作台与底部 dock。"""
     bridge = ui.element("div").style("display:none")
@@ -1590,6 +1602,7 @@ def render_workbench(
         on_select_block,
         on_add_sweep_run,
         on_import_model,
+        on_model_error,
     )
     _render_command_palette(ui)
     ui.run_javascript(get_workbench_layout_js())
@@ -1707,6 +1720,7 @@ def _render_dock(
     on_select_block: Callable[[str], None],
     on_add_sweep_run: Callable[[SweepRun], None],
     on_import_model: Callable[[dict[str, dict[str, Any]], str], None],
+    on_model_error: Callable[[str], None],
 ) -> None:
     """渲染底部 dock：Watch、Sweep、工况与导出。"""
     diagnostics = build_diagnostics_model(
@@ -1977,7 +1991,7 @@ def _render_dock(
                     try:
                         cases, active_case = load_model(await event.file.text("utf-8"))
                     except (ModelFileError, UnicodeDecodeError) as exc:
-                        status.set_text(f"模型载入失败：{exc}")
+                        on_model_error(str(exc))
                         return
                     if state.cases:
                         pending_model["payload"] = (cases, active_case)

@@ -224,6 +224,7 @@ def test_export_panel_uses_model_file_dialog_and_upload():
     assert "保存模型 .epsmodel" in source
     assert "ui.upload" in source
     assert "ui.dialog" in source
+    assert "on_model_error" in source
 
 
 def test_unpin_watch_item_removes_existing_watch():
