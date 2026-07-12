@@ -137,12 +137,13 @@ def test_reset_to_default_state_preserves_watch_items_and_refreshes_values():
     assert reset_state.selection.linked_group is None
 
 
-def test_app_css_allows_scaled_topology_scroll_area():
+def test_app_css_defines_matrix_viewport_topology_area():
     assert ".topology-container" in APP_CSS
     assert ".topology-scroll-area" in APP_CSS
-    assert ".topology-scale-frame" in APP_CSS
-    assert "margin-inline: auto" in APP_CSS
-    assert "overflow: auto" in APP_CSS
+    assert ".topology-scale-frame" not in APP_CSS
+    assert ".topology-zoom-content" in APP_CSS
+    assert "transform-origin: 0 0" in APP_CSS
+    assert "overflow: hidden" in APP_CSS
     assert ".topology-container {\n  position: relative;" in APP_CSS
     assert ".form-group-selected" in APP_CSS
     assert ".detail-output-row" in APP_CSS

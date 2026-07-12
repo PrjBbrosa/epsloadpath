@@ -167,20 +167,14 @@ def test_topology_bind_js_treats_structural_nodes_as_non_background():
     assert "[data-node]" in js
 
 
-def test_topology_bind_js_computes_real_fit_scale():
-    """绑定脚本按滚动区可视尺寸计算真实适配缩放，且不覆盖用户缩放。"""
+def test_topology_bind_js_delegates_viewport_to_matrix_module():
+    """点击绑定脚本不再承担 fit/缩放职责（移入视口矩阵模块）。"""
     from epsloadpath.ui.topology import get_topology_bind_js
 
     js = get_topology_bind_js(bridge_element_id=42)
 
-    assert "--topology-fit-scale" in js
-    assert "--topology-user-scale" not in js
-    assert "--topology-scale" not in js
-    assert "clientWidth" in js
-    assert "Math.min(availW / 960, availH / 800)" in js
-    assert "var scale = 1;" not in js
-    assert "minHeight" not in js
-    assert "resize" in js
+    assert "fitTopology" not in js
+    assert "--topology-fit-scale" not in js
 
 
 def test_selected_and_linked_attributes_injected():

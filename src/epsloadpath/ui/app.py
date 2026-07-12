@@ -52,6 +52,7 @@ from epsloadpath.ui.workbench_layout import (
     get_dock_unpin_bind_js,
     get_form_commit_bind_js,
     get_module_tree_bind_js,
+    get_viewport_matrix_js,
     get_workbench_layout_js,
 )
 
@@ -453,14 +454,11 @@ body {
   background: #f2f0ed;
   border: 1px solid #d0ccc6;
   padding: 16px;
-  overflow: auto;
-  --topology-fit-scale: 1;
-  --topology-user-scale: 1;
-  --topology-scale: calc(var(--topology-fit-scale) * var(--topology-user-scale));
+  overflow: hidden;
 }
 .topology-scroll-area {
   flex: 1;
-  overflow: auto;
+  overflow: hidden;
   min-height: 0;
   border: 1px solid #d0ccc6;
   background: #f2f0ed;
@@ -474,15 +472,8 @@ body {
 .topology-scroll-area button {
   cursor: pointer;
 }
-.topology-scale-frame {
-  position: relative;
-  min-width: 360px;
-  min-height: 320px;
-  margin-inline: auto;
-}
 .topology-zoom-content {
-  transform: scale(var(--topology-scale));
-  transform-origin: top left;
+  transform-origin: 0 0;
   width: max-content;
 }
 .topology-container .topology-canvas {
@@ -1205,6 +1196,7 @@ def render_workbench(
         _render_detail_column(ui, state, detail_model, summary, on_pin, on_select_block)
     _render_dock(ui, state, on_unpin)
     ui.run_javascript(get_workbench_layout_js())
+    ui.run_javascript(get_viewport_matrix_js())
 
 
 def _render_input_column(
@@ -1245,25 +1237,24 @@ def _render_topology_column(
         )
         ui.html(build_zoom_toolbar_html())
         with ui.element("div").classes("topology-scroll-area"):
-            with ui.element("div").classes("topology-scale-frame"):
-                with ui.element("div").classes("topology-zoom-content"):
-                    ui.html(
-                        render_topology_html(
-                            values,
-                            selected_block_id=state.selection.selected_block_id,
-                            linked_block_ids=linked_block_ids,
-                            bearing_fix_flags=build_bearing_fix_flags(state.dual_input_data),
-                            warning_flags=warning_flags,
-                        )
+            with ui.element("div").classes("topology-zoom-content"):
+                ui.html(
+                    render_topology_html(
+                        values,
+                        selected_block_id=state.selection.selected_block_id,
+                        linked_block_ids=linked_block_ids,
+                        bearing_fix_flags=build_bearing_fix_flags(state.dual_input_data),
+                        warning_flags=warning_flags,
                     )
-                    selected = state.selection.selected_block_id
-                    if selected is not None:
-                        layout = build_shaft_layout(selected, state.input_data, state.extras)
-                        if layout is not None:
-                            ui.html(
-                                f'<div class="shaftbox"><div class="shaftbox-h">{escape(layout.name)}</div>'
-                                f"{render_shaft_svg(layout)}</div>"
-                            )
+                )
+                selected = state.selection.selected_block_id
+                if selected is not None:
+                    layout = build_shaft_layout(selected, state.input_data, state.extras)
+                    if layout is not None:
+                        ui.html(
+                            f'<div class="shaftbox"><div class="shaftbox-h">{escape(layout.name)}</div>'
+                            f"{render_shaft_svg(layout)}</div>"
+                        )
         bridge = ui.element("div").style("display:none")
         bridge.on("block_event", bridge_handler, ["detail"])
         bind_js = get_topology_bind_js(bridge.id)

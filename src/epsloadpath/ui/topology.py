@@ -382,31 +382,10 @@ def get_topology_bind_js(bridge_element_id: int) -> str:
     return f"""
 (function() {{
   var container = document.querySelector('.topology-container');
-	  if (!container) {{ console.warn('topology-container not found'); return; }}
-	  var bridge = getHtmlElement({bridge_element_id});
-	  if (!bridge) {{ console.warn('topology bridge not found'); return; }}
-	  function fitTopology(target) {{
-	    var canvas = target.querySelector('.topology-canvas');
-	    var scrollArea = target.querySelector('.topology-scroll-area');
-	    if (!canvas || !scrollArea) return;
-	    var padding = 32;
-	    var availW = scrollArea.clientWidth - padding;
-	    var availH = scrollArea.clientHeight - padding;
-	    if (availW <= 0 || availH <= 0) return;
-	    var scale = Math.min(availW / {_WIDTH}, availH / {_HEIGHT});
-	    scale = Math.max(0.35, Math.min(scale, 1.5));
-	    target.style.setProperty('--topology-fit-scale', String(scale));
-	    if (window.__epsUpdateTopologyScaleFrame) window.__epsUpdateTopologyScaleFrame();
-	  }}
-	  fitTopology(container);
-	  if (!window.__epsTopologyResizeBound) {{
-	    window.__epsTopologyResizeBound = true;
-	    window.addEventListener('resize', function() {{
-	      document.querySelectorAll('.topology-container').forEach(fitTopology);
-	      if (window.__epsUpdateTopologyScaleFrame) window.__epsUpdateTopologyScaleFrame();
-	    }});
-	  }}
-	  function emitBlockEvent(detail) {{
+	if (!container) {{ console.warn('topology-container not found'); return; }}
+	var bridge = getHtmlElement({bridge_element_id});
+	if (!bridge) {{ console.warn('topology bridge not found'); return; }}
+	function emitBlockEvent(detail) {{
 	    bridge.dispatchEvent(new CustomEvent('block_event', {{
 	      detail: detail,
       bubbles: true

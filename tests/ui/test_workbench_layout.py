@@ -2,6 +2,7 @@ from epsloadpath.ui.workbench_layout import (
     build_zoom_toolbar_html,
     get_form_commit_bind_js,
     get_module_tree_bind_js,
+    get_viewport_matrix_js,
     get_workbench_layout_js,
 )
 
@@ -25,21 +26,17 @@ def test_zoom_toolbar_explains_fit_semantics():
 def test_layout_js_covers_zoom_resize_collapse_tabs_and_persistence():
     js = get_workbench_layout_js()
 
-    assert "--topology-user-scale" in js
-    assert "--topology-fit-scale" in js
-    assert "--topology-scale" in js
+    assert "--topology-user-scale" not in js
+    assert "--topology-fit-scale" not in js
+    assert "--topology-scale" not in js
     assert "--col-left-w" in js
     assert "--col-right-w" in js
     assert "data-rt-tab" in js
     assert "data-dock-tab" in js
     assert "localStorage" in js
-    assert ".topology-scroll-area" in js
-    assert ".topology-scale-frame" in js
-    assert ".topology-zoom-content" in js
     assert ".col-left-rail" in js
     assert "eps.wb.dockTab" in js
     assert "eps.wb.rightTab" in js
-    assert "0.4" in js and "2" in js
 
 
 def test_layout_js_supports_dock_vertical_resize():
@@ -81,30 +78,32 @@ def test_layout_js_cleans_dock_resize_on_cancel_and_lost_capture():
     assert "removeEventListener('pointermove', move)" in dock_js
 
 
-def test_layout_js_supports_topology_drag_pan_and_centering():
+def test_viewport_matrix_js_implements_zoom_to_cursor_and_fit():
+    """视口矩阵：光标为中心缩放公式、fit 解析解、钳制、centerOnNode。"""
+    js = get_viewport_matrix_js()
+
+    assert "window.__epsViewport" in js
+    assert "window.__epsCenterOnNode" in js
+    assert "window.__epsFitTopology" in js
+    assert "px - (kNew / state.k) * (px - state.tx)" in js
+    assert "py - (kNew / state.k) * (py - state.ty)" in js
+    assert "Math.max(0.35, Math.min(3.0" in js
+    assert "translate(" in js and "scale(" in js
+    assert "ctrlKey || event.metaKey" in js
+    assert "area.dataset.epsViewportBound" in js
+    assert "window.__epsViewportBound" not in js
+    assert "Number.isFinite(state.k)" in js
+    assert "var wasFit = isAtFit()" in js and "if (wasFit) { fitView()" in js
+    assert "sessionStorage" in js
+    assert "storage.setItem('eps.wb.topologyUserPanned'" not in js
+
+
+def test_layout_js_uses_viewport_module_and_drops_css_var_chain():
     js = get_workbench_layout_js()
-    assert "centerTopologyView" in js
-    assert "bindTopologyPan" in js
-    assert "requestAnimationFrame(function()" in js
-    assert "scrollLeft" in js
-    assert "scrollTop" in js
-    assert "topo-center" in js
-    assert "[data-block]" in js
 
-
-def test_layout_js_marks_user_scroll_without_programmatic_centering():
-    js = get_workbench_layout_js()
-    assert "programmaticCentering" in js
-    assert "eps.wb.topologyUserPanned" in js
-    assert "addEventListener('scroll'" in js
-
-
-def test_layout_js_cleans_topology_pan_on_cancel_and_lost_capture():
-    js = get_workbench_layout_js()
-    assert "pointercancel" in js
-    assert "lostpointercapture" in js
-    assert "cleanupPan" in js
-    assert "hasPointerCapture" in js
+    assert "--topology-user-scale" not in js
+    assert "--topology-scale" not in js
+    assert "updateTopologyScaleFrame" not in js
 
 
 def test_module_tree_bind_js_uses_real_nicegui_bridge_api():
@@ -155,11 +154,3 @@ def test_zoom_toolbar_reset_button_labeled_as_action():
     assert ">重置<" in html
     assert 'title="重置缩放并居中"' in html
 
-
-def test_layout_js_keeps_pan_flag_in_session_storage_only():
-    """用户平移标记只在会话内生效，不跨会话禁用自动居中。"""
-    js = get_workbench_layout_js()
-    assert js.count("sessionStorage") >= 5
-    assert "storage.setItem('eps.wb.topologyUserPanned'" not in js
-    assert "storage.getItem('eps.wb.topologyUserPanned'" not in js
-    assert "storage.removeItem('eps.wb.topologyUserPanned'" not in js

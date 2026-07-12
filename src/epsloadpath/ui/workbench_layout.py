@@ -109,6 +109,168 @@ def get_form_commit_bind_js(bridge_element_id: int) -> str:
 """
 
 
+def get_viewport_matrix_js() -> str:
+    """返回拓扑视口矩阵脚本，管理 ``{k, tx, ty, kFit}`` 状态。"""
+    return """
+(function() {
+  var WORLD_W = 960, WORLD_H = 800, PADDING = 32;
+  var area = document.querySelector('.topology-scroll-area');
+  var content = document.querySelector('.topology-zoom-content');
+  if (!area || !content) return;
+
+  var state = window.__epsViewport;
+  if (!state) {
+    state = window.__epsViewport = { k: 1, tx: 0, ty: 0, kFit: 1, ready: false };
+  }
+
+  function clampK(value) {
+    return Math.max(0.35, Math.min(3.0, value));
+  }
+  function stateIsFinite() {
+    return Number.isFinite(state.k) && state.k > 0 &&
+      Number.isFinite(state.tx) && Number.isFinite(state.ty) &&
+      Number.isFinite(state.kFit) && state.kFit > 0;
+  }
+  function apply() {
+    if (!stateIsFinite()) { fitView(); return; }
+    content.style.transform =
+      'translate(' + state.tx + 'px,' + state.ty + 'px) scale(' + state.k + ')';
+    var badge = document.getElementById('topo-zoom-level');
+    if (badge) badge.textContent = Math.round(state.k / state.kFit * 100) + '%';
+  }
+  function computeFit() {
+    var availW = area.clientWidth - PADDING, availH = area.clientHeight - PADDING;
+    if (availW <= 0 || availH <= 0) return null;
+    return clampK(Math.min(availW / WORLD_W, availH / WORLD_H));
+  }
+  function fitView() {
+    var kFit = computeFit();
+    if (kFit === null) return;
+    state.kFit = kFit;
+    state.k = kFit;
+    state.tx = (area.clientWidth - WORLD_W * kFit) / 2;
+    state.ty = (area.clientHeight - WORLD_H * kFit) / 2;
+    window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
+    apply();
+  }
+  function zoomAt(px, py, kNew) {
+    if (!stateIsFinite() || !Number.isFinite(kNew)) { fitView(); return; }
+    kNew = clampK(kNew);
+    state.tx = px - (kNew / state.k) * (px - state.tx);
+    state.ty = py - (kNew / state.k) * (py - state.ty);
+    state.k = kNew;
+    apply();
+  }
+  function centerZoom(factor) {
+    zoomAt(area.clientWidth / 2, area.clientHeight / 2, state.k * factor);
+  }
+  function centerView() {
+    state.tx = (area.clientWidth - WORLD_W * state.k) / 2;
+    state.ty = (area.clientHeight - WORLD_H * state.k) / 2;
+    window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
+    apply();
+  }
+  function isAtFit() {
+    return stateIsFinite() &&
+      window.sessionStorage.getItem('eps.wb.topologyUserPanned') !== '1' &&
+      Math.abs(state.k - state.kFit) < 1e-9;
+  }
+  function handleResize() {
+    var wasFit = isAtFit();
+    var nextFit = computeFit();
+    if (nextFit === null) return;
+    if (wasFit) { fitView(); return; }
+    state.kFit = nextFit;
+    apply();
+  }
+
+  window.__epsFitTopology = fitView;
+  window.__epsCenterOnNode = function(nodeId) {
+    var element = content.querySelector('[data-node="' + nodeId + '"], [data-block="' + nodeId + '"]');
+    if (!element) return;
+    var wx = element.offsetLeft + element.offsetWidth / 2;
+    var wy = element.offsetTop + element.offsetHeight / 2;
+    state.tx = area.clientWidth / 2 - wx * state.k;
+    state.ty = area.clientHeight / 2 - wy * state.k;
+    apply();
+  };
+  window.__epsViewportActions = {
+    fit: fitView,
+    zoomIn: function() { centerZoom(1.25); },
+    zoomOut: function() { centerZoom(1 / 1.25); },
+    center: centerView
+  };
+  window.__epsViewportHandleResize = handleResize;
+
+  // NiceGUI refresh 会替换画布节点：按当前元素实例重复绑定，不能用全局一次性门闩。
+  if (area.dataset.epsViewportBound !== '1') {
+    area.dataset.epsViewportBound = '1';
+    area.addEventListener('wheel', function(event) {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      var rect = area.getBoundingClientRect();
+      var factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomAt(event.clientX - rect.left, event.clientY - rect.top, state.k * factor);
+    }, { passive: false });
+    area.addEventListener('dblclick', function(event) {
+      if (event.target.closest('[data-block]')) return;
+      fitView();
+    });
+    area.addEventListener('pointerdown', function(event) {
+      if (event.button !== 0) return;
+      if (event.target.closest('button, [data-block], .topology-popup')) return;
+      var startX = event.clientX, startY = event.clientY;
+      var baseTx = state.tx, baseTy = state.ty;
+      area.classList.add('is-panning');
+      function move(moveEvent) {
+        state.tx = baseTx + (moveEvent.clientX - startX);
+        state.ty = baseTy + (moveEvent.clientY - startY);
+        window.sessionStorage.setItem('eps.wb.topologyUserPanned', '1');
+        apply();
+      }
+      function up() {
+        area.classList.remove('is-panning');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+      }
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    });
+  }
+
+  function bindButton(id, handler) {
+    var button = document.getElementById(id);
+    if (!button || button.dataset.epsViewportBound === '1') return;
+    button.dataset.epsViewportBound = '1';
+    button.addEventListener('click', handler);
+  }
+  bindButton('topo-zoom-in', window.__epsViewportActions.zoomIn);
+  bindButton('topo-zoom-out', window.__epsViewportActions.zoomOut);
+  bindButton('topo-zoom-reset', fitView);
+  bindButton('topo-center', centerView);
+
+  if (!window.__epsViewportResizeBound) {
+    window.__epsViewportResizeBound = true;
+    window.addEventListener('resize', function() {
+      if (window.__epsViewportHandleResize) window.__epsViewportHandleResize();
+    });
+  }
+
+  var panned = window.sessionStorage.getItem('eps.wb.topologyUserPanned') === '1';
+  if (!state.ready || !stateIsFinite() || (!panned && Math.abs(state.k - state.kFit) < 1e-9)) {
+    state.ready = true;
+    fitView();
+  } else {
+    var kFit = computeFit();
+    if (kFit !== null) state.kFit = kFit;
+    apply();
+  }
+})();
+"""
+
+
 def get_workbench_layout_js() -> str:
     """返回工作台客户端布局脚本。"""
     return """
@@ -117,11 +279,6 @@ def get_workbench_layout_js() -> str:
   var storage = window.localStorage;
   var root = document.querySelector('.stage1-shell');
   var cols = document.querySelector('.workbench-cols');
-  var scrollArea = document.querySelector('.topology-scroll-area');
-  var frame = document.querySelector('.topology-scale-frame');
-  var zoomContent = document.querySelector('.topology-zoom-content');
-  var canvas = document.querySelector('.topology-canvas');
-  var programmaticCentering = false;
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -131,104 +288,6 @@ def get_workbench_layout_js() -> str:
     var raw = storage.getItem(key);
     var parsed = raw === null ? NaN : Number(raw);
     return Number.isFinite(parsed) ? parsed : fallback;
-  }
-
-  function setUserScale(value) {
-    var userScale = clamp(value, 0.4, 2);
-    document.documentElement.style.setProperty('--topology-user-scale', String(userScale));
-    document.querySelectorAll('.topology-container').forEach(function(container) {
-      container.style.setProperty('--topology-user-scale', String(userScale));
-    });
-    storage.setItem('eps.wb.topologyUserScale', String(userScale));
-    updateTopologyScaleFrame();
-  }
-
-  function currentUserScale() {
-    return numberFromStorage('eps.wb.topologyUserScale', 1);
-  }
-
-  function currentFitScale() {
-    var owner = document.querySelector('.topology-container') || document.documentElement;
-    var raw = getComputedStyle(owner).getPropertyValue('--topology-fit-scale');
-    var parsed = Number(raw);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
-  }
-
-  function updateTopologyScaleFrame() {
-    if (!frame) return;
-    var content = zoomContent || canvas;
-    if (!content) return;
-    var container = document.querySelector('.topology-container');
-    var userScale = currentUserScale();
-    var fitScale = currentFitScale();
-    var scale = fitScale * userScale;
-    if (container) container.style.setProperty('--topology-scale', String(scale));
-    document.documentElement.style.setProperty('--topology-scale', String(scale));
-    frame.style.width = Math.ceil(content.offsetWidth * scale) + 'px';
-    frame.style.height = Math.ceil(content.offsetHeight * scale) + 'px';
-    var label = document.getElementById('topo-zoom-level');
-    if (label) label.textContent = Math.round(userScale * 100) + '%';
-    window.requestAnimationFrame(function() {
-      centerTopologyView(false);
-    });
-  }
-
-  function centerTopologyView(force) {
-    if (!scrollArea) return;
-    if (!force && window.sessionStorage.getItem('eps.wb.topologyUserPanned') === '1') return;
-    programmaticCentering = true;
-    scrollArea.scrollLeft = Math.max(0, (scrollArea.scrollWidth - scrollArea.clientWidth) / 2);
-    scrollArea.scrollTop = Math.max(0, (scrollArea.scrollHeight - scrollArea.clientHeight) / 2 - 24);
-    window.setTimeout(function() { programmaticCentering = false; }, 0);
-  }
-
-  function shouldSkipPan(target) {
-    return Boolean(target && target.closest('[data-block], button, input, select, textarea, a'));
-  }
-
-  function bindTopologyPan() {
-    if (!scrollArea || scrollArea._topologyPanBound) return;
-    scrollArea._topologyPanBound = true;
-    scrollArea.addEventListener('pointerdown', function(event) {
-      if (shouldSkipPan(event.target)) return;
-      event.preventDefault();
-      window.sessionStorage.setItem('eps.wb.topologyUserPanned', '1');
-      scrollArea.classList.add('is-panning');
-      scrollArea.setPointerCapture(event.pointerId);
-      var startX = event.clientX;
-      var startY = event.clientY;
-      var startLeft = scrollArea.scrollLeft;
-      var startTop = scrollArea.scrollTop;
-      function move(moveEvent) {
-        scrollArea.scrollLeft = startLeft - (moveEvent.clientX - startX);
-        scrollArea.scrollTop = startTop - (moveEvent.clientY - startY);
-      }
-      function cleanupPan(cleanupEvent) {
-        scrollArea.classList.remove('is-panning');
-        if (cleanupEvent && scrollArea.hasPointerCapture(cleanupEvent.pointerId)) {
-          try {
-            scrollArea.releasePointerCapture(cleanupEvent.pointerId);
-          } catch (error) {}
-        }
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', cleanupPan);
-        window.removeEventListener('pointercancel', cleanupPan);
-        scrollArea.removeEventListener('lostpointercapture', cleanupPan);
-      }
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', cleanupPan);
-      window.addEventListener('pointercancel', cleanupPan);
-      scrollArea.addEventListener('lostpointercapture', cleanupPan);
-    });
-  }
-
-  function bindTopologyScrollIntent() {
-    if (!scrollArea || scrollArea._topologyScrollIntentBound) return;
-    scrollArea._topologyScrollIntentBound = true;
-    scrollArea.addEventListener('scroll', function() {
-      if (programmaticCentering) return;
-      window.sessionStorage.setItem('eps.wb.topologyUserPanned', '1');
-    });
   }
 
   function activateTab(tabSelector, panelSelector, key) {
@@ -249,7 +308,6 @@ def get_workbench_layout_js() -> str:
     var right = numberFromStorage('eps.wb.colRight', 400);
     document.documentElement.style.setProperty('--col-left-w', clamp(left, 220, 420) + 'px');
     document.documentElement.style.setProperty('--col-right-w', clamp(right, 320, 520) + 'px');
-    setUserScale(currentUserScale());
     if (storage.getItem('eps.wb.leftCollapsed') === '1') {
       var leftCol = document.querySelector('.col-left');
       if (leftCol) leftCol.classList.add('collapsed');
@@ -344,24 +402,6 @@ def get_workbench_layout_js() -> str:
         next[key] = !group.classList.contains('collapsed');
         writeTreeGroups(next);
       });
-    });
-  }
-
-  function bindZoom() {
-    var zoomIn = document.getElementById('topo-zoom-in');
-    var zoomOut = document.getElementById('topo-zoom-out');
-    var zoomReset = document.getElementById('topo-zoom-reset');
-    var center = document.getElementById('topo-center');
-    if (zoomIn) zoomIn.addEventListener('click', function() { setUserScale(currentUserScale() + 0.15); });
-    if (zoomOut) zoomOut.addEventListener('click', function() { setUserScale(currentUserScale() - 0.15); });
-    if (zoomReset) zoomReset.addEventListener('click', function() {
-      setUserScale(1);
-      window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
-      centerTopologyView(true);
-    });
-    if (center) center.addEventListener('click', function() {
-      window.sessionStorage.removeItem('eps.wb.topologyUserPanned');
-      centerTopologyView(true);
     });
   }
 
@@ -462,22 +502,11 @@ def get_workbench_layout_js() -> str:
   }
 
   applyStoredLayout();
-  bindZoom();
   bindCollapse();
   bindDock();
   bindDockResize();
   bindModuleTreeGroups();
   bindRightTabs();
   bindResizeHandles();
-  bindTopologyPan();
-  bindTopologyScrollIntent();
-  updateTopologyScaleFrame();
-  window.__epsUpdateTopologyScaleFrame = updateTopologyScaleFrame;
-  if (!window.__epsWorkbenchResizeBound) {
-    window.__epsWorkbenchResizeBound = true;
-    window.addEventListener('resize', function() {
-      if (window.__epsUpdateTopologyScaleFrame) window.__epsUpdateTopologyScaleFrame();
-    });
-  }
 })();
 """
