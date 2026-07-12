@@ -236,6 +236,88 @@ def test_probe_labels_anchor_to_blocks_stack_and_avoid_neighbors():
     assert build_probe_labels_html(WatchPanelState()) == ""
 
 
+def _rects_overlap(a, b):
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    return not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay)
+
+
+def test_probe_group_origin_avoids_previously_placed_group():
+    """相邻块探针：候选位应同时避开场景节点与已放置的其它探针组。"""
+    from epsloadpath.ui.topology import _probe_group_origin
+    from epsloadpath.ui.topology_model import get_dual_pinion_scene
+
+    scene = get_dual_pinion_scene()
+    motor = next(node for node in scene.nodes if node.block_id == "motor")
+
+    first = _probe_group_origin(scene, motor, 120, 20)
+    blocker = (first[0], first[1], 120, 20)
+    # 把首选位当作已放置的其它探针组传入，必须换到不重叠的新位
+    second = _probe_group_origin(scene, motor, 120, 20, (blocker,))
+
+    assert second != first
+    assert not _rects_overlap((second[0], second[1], 120, 20), blocker)
+
+
+def test_probe_groups_avoid_mutual_overlap_for_adjacent_blocks():
+    """同时 pin 电机与蜗杆左轴承(相邻块)时，两组探针不得互相压盖。
+
+    修复前 ``_probe_group_origin`` 的 occupied 只含场景节点、不含已放置探针组，
+    该组合实测重叠；修复后逐组放置时累积已放置矩形，两组必须分离。
+    """
+    from epsloadpath.assemblies.sweep import WatchItem
+    from epsloadpath.ui.topology import build_probe_labels_html
+    from epsloadpath.ui.watch_panel import WatchPanelState
+
+    watch_state = WatchPanelState()
+    watch_state.add_item(WatchItem("motor", "output_torque_Nm", None, "motor.output_torque_Nm"))
+    watch_state.add_item(WatchItem("brg_worm_L", "left_reaction", "force_x_N", "brg_worm_L.Fx"))
+    watch_state.current_values = {"motor.output_torque_Nm": 3.5, "brg_worm_L.Fx": 1003.87}
+
+    html = build_probe_labels_html(watch_state)
+    groups = re.findall(
+        r'data-probe-group="[^"]+"[^>]*left:(\d+)px;top:(\d+)px;width:(\d+)px;height:(\d+)px',
+        html,
+    )
+    assert len(groups) == 2
+    rect_a, rect_b = [tuple(map(int, group)) for group in groups]
+    assert not _rects_overlap(rect_a, rect_b)
+
+
+def test_axis_indicator_labels_clear_of_all_nodes():
+    """三根轴的轴向文字盒与所有节点矩形不相交（尤其助力小齿轮轴右侧 BRG·L/R 带）。"""
+    from epsloadpath.ui.topology import _render_axis_indicators
+    from epsloadpath.ui.topology_model import get_dual_pinion_scene
+
+    html = _render_axis_indicators()
+    scene = get_dual_pinion_scene()
+    node_rects = [(int(n.x), int(n.y), int(n.width), int(n.height)) for n in scene.nodes]
+
+    label_w, label_h = 42, 18
+    for shaft_id in ("input_pinion_shaft", "worm_shaft", "wheel_shaft"):
+        segment = re.search(rf'data-axis-for="{shaft_id}">(.*?)</g>', html, re.S).group(1)
+        text = re.search(r'<text x="(-?\d+)" y="(-?\d+)"([^>]*)>', segment)
+        tx, ty, attrs = int(text.group(1)), int(text.group(2)), text.group(3)
+        if 'text-anchor="end"' in attrs:
+            box = (tx - label_w, ty - label_h, label_w, label_h)
+        else:
+            box = (tx, ty - label_h, label_w, label_h)
+        assert not any(_rects_overlap(box, rect) for rect in node_rects), (shaft_id, box)
+
+
+def test_wheel_shaft_axis_indicator_moves_to_left_side():
+    """助力小齿轮轴轴向指示因右侧紧邻轴承带而改放到轴左侧（text-anchor=end）。"""
+    from epsloadpath.ui.topology import _render_axis_indicators
+    from epsloadpath.ui.topology_model import get_dual_pinion_scene
+
+    html = _render_axis_indicators()
+    wheel = next(n for n in get_dual_pinion_scene().nodes if n.id == "wheel_shaft")
+    segment = re.search(r'data-axis-for="wheel_shaft">(.*?)</g>', html, re.S).group(1)
+    tx = int(re.search(r'<text x="(-?\d+)"', segment).group(1))
+    assert 'text-anchor="end"' in segment
+    assert tx < wheel.x  # 文字锚点位于轴左缘之外
+
+
 def test_probe_labels_escape_watch_label_html():
     """探针标签是数据而非 HTML，特殊字符必须转义。"""
     from epsloadpath.assemblies.sweep import WatchItem

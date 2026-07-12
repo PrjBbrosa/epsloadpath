@@ -84,8 +84,17 @@ def _rects_overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -
     return not (ax + aw <= bx or bx + bw <= ax or ay + ah <= by or by + bh <= ay)
 
 
-def _probe_group_origin(scene: TopologyScene, node: NodeSpec, width: int, height: int) -> tuple[int, int]:
-    """为一组探针选择不遮挡其他节点的近邻世界坐标。"""
+def _probe_group_origin(
+    scene: TopologyScene,
+    node: NodeSpec,
+    width: int,
+    height: int,
+    placed: tuple[tuple[int, int, int, int], ...] = (),
+) -> tuple[int, int]:
+    """为一组探针选择不遮挡其他节点、也不与已放置探针组重叠的近邻世界坐标。
+
+    ``placed`` 传入本次已放置的其它探针组矩形，避免相邻块的探针互相压盖。
+    """
     gap = 6
     above = (int(node.x + node.width - width), int(node.y - height - gap))
     below = (int(node.x + node.width - width), int(node.y + node.height + gap))
@@ -97,6 +106,7 @@ def _probe_group_origin(scene: TopologyScene, node: NodeSpec, width: int, height
         for other in scene.nodes
         if other.id != node.id
     ]
+    occupied.extend(placed)
     for x, y in candidates:
         rect = (x, y, width, height)
         if x < 0 or y < 0 or x + width > scene.world_width or y + height > scene.world_height:
@@ -120,6 +130,7 @@ def build_probe_labels_html(watch_state: Any) -> str:
         grouped.setdefault(item.block_id, []).append(item)
 
     parts: list[str] = []
+    placed: list[tuple[int, int, int, int]] = []
     for block_id, items in grouped.items():
         node = nodes.get(block_id)
         if node is None:
@@ -131,7 +142,8 @@ def build_probe_labels_html(watch_state: Any) -> str:
             rows.append((item, text))
         group_width = min(220, max(96, max(len(item.label + text) * 6 + 14 for item, text in rows)))
         group_height = len(rows) * 20
-        x, y = _probe_group_origin(scene, node, group_width, group_height)
+        x, y = _probe_group_origin(scene, node, group_width, group_height, tuple(placed))
+        placed.append((x, y, group_width, group_height))
         safe_block_id = escape(block_id, quote=True)
         parts.append(
             f'<div data-probe-group="{safe_block_id}" '
@@ -462,23 +474,56 @@ def _render_legend() -> str:
 
 
 def _render_axis_indicators() -> str:
-    """渲染三根轴的局部系 x（轴向）指示，方向随轴的布局取向变化。"""
+    """渲染三根轴的局部系 x（轴向）指示，方向随轴的布局取向变化。
+
+    竖直轴的指示优先放在轴右侧；若右侧标注盒与任一节点矩形相交
+    （如助力小齿轮轴右侧紧邻 BRG·L/R 轴承带），则改放到轴左侧，
+    保证轴向文字与所有节点矩形不相交。
+    """
     scene = get_dual_pinion_scene()
     nodes = {node.id: node for node in scene.nodes}
+    node_rects = [
+        (int(n.x), int(n.y), int(n.width), int(n.height)) for n in scene.nodes
+    ]
+    axis_len = 26
+    label_w = 42  # "x 轴向" 8px 字号的保守宽度估计
+    label_h = 14
     groups: list[str] = []
     for shaft_id in ("input_pinion_shaft", "worm_shaft", "wheel_shaft"):
         node = nodes[shaft_id]
+        self_rect = (int(node.x), int(node.y), int(node.width), int(node.height))
+        others = [rect for rect in node_rects if rect != self_rect]
         if node.vertical:
-            x, y = node.x + node.width + 8, node.y + 12
-            line = (
-                f'<line x1="{_fmt_coord(x)}" y1="{_fmt_coord(y)}" '
-                f'x2="{_fmt_coord(x)}" y2="{_fmt_coord(y + 26)}" stroke="#888" '
-                'stroke-width="1" marker-end="url(#axis-arrow)"/>'
+            y = int(node.y + 12)
+            right_line_x = int(node.x + node.width + 8)
+            # 右侧标注盒：从轴右缘出发，覆盖箭头与文字
+            right_box = (
+                int(node.x + node.width),
+                y - 2,
+                (right_line_x - int(node.x + node.width)) + 4 + label_w,
+                axis_len + label_h,
             )
-            label = (
-                f'<text x="{_fmt_coord(x + 4)}" y="{_fmt_coord(y + 18)}" '
-                'font-size="8" fill="#888">x 轴向</text>'
-            )
+            if not any(_rects_overlap(right_box, rect) for rect in others):
+                line = (
+                    f'<line x1="{_fmt_coord(right_line_x)}" y1="{_fmt_coord(y)}" '
+                    f'x2="{_fmt_coord(right_line_x)}" y2="{_fmt_coord(y + axis_len)}" stroke="#888" '
+                    'stroke-width="1" marker-end="url(#axis-arrow)"/>'
+                )
+                label = (
+                    f'<text x="{_fmt_coord(right_line_x + 4)}" y="{_fmt_coord(y + 18)}" '
+                    'font-size="8" fill="#888">x 轴向</text>'
+                )
+            else:
+                left_line_x = int(node.x - 8)
+                line = (
+                    f'<line x1="{_fmt_coord(left_line_x)}" y1="{_fmt_coord(y)}" '
+                    f'x2="{_fmt_coord(left_line_x)}" y2="{_fmt_coord(y + axis_len)}" stroke="#888" '
+                    'stroke-width="1" marker-end="url(#axis-arrow)"/>'
+                )
+                label = (
+                    f'<text x="{_fmt_coord(left_line_x - 4)}" y="{_fmt_coord(y + 18)}" '
+                    'font-size="8" fill="#888" text-anchor="end">x 轴向</text>'
+                )
         else:
             x, y = node.x + 12, node.y - 10
             line = (
