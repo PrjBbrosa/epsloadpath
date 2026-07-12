@@ -141,6 +141,20 @@ def test_recalculate_reports_unknown_bearing_designation_in_chinese():
     assert next_state.dual_result == state.dual_result
 
 
+def test_recalculate_rejects_lowercase_bearing_designation_portably():
+    """P3-9：小写型号经 app 重算路径也须被拒，保证 .epsmodel 跨平台一致。"""
+    state = build_initial_state()
+    form_data = deepcopy(state.form_data)
+    form_data["worm_support"]["left_bearing"]["designation"] = "nu205"
+
+    next_state = recalculate_from_form_data(form_data, state)
+
+    assert next_state.error_message is not None
+    assert "轴承型号" in next_state.error_message
+    assert "参数库" in next_state.error_message
+    assert next_state.dual_result == state.dual_result
+
+
 def test_recalculate_and_failure_preserve_case_context():
     state = build_initial_state()
     state.cases = save_case({}, "基准", state.form_data)

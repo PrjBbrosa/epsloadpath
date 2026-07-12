@@ -3,7 +3,11 @@
 import pytest
 from pydantic import ValidationError
 
-from epsloadpath.data.bearings.loader import interpolate_e_Y, load_bearing
+from epsloadpath.data.bearings.loader import (
+    bearing_designation_exists,
+    interpolate_e_Y,
+    load_bearing,
+)
 from epsloadpath.schemas.bearing_data import BearingData
 
 
@@ -77,3 +81,33 @@ def test_unsorted_e_y_table_rejected():
 
 def test_load_bearing_is_cached():
     assert load_bearing("_test_ball") is load_bearing("_test_ball")
+
+
+def test_designation_match_is_case_sensitive_and_portable():
+    """P3-9：型号匹配须区分大小写，避免 macOS 大小写不敏感 FS 放行小写型号。
+
+    库里存在 NU205.json；在大小写不敏感文件系统上 open('nu205.json') 会命中，
+    使 schema 误判放行，同一 .epsmodel 在 Linux 上却校验失败。改为对实际文件名
+    做精确成员判断后，小写型号在任何平台都一致地被拒绝。
+    """
+    assert bearing_designation_exists("NU205") is True
+    assert bearing_designation_exists("6205") is True
+    assert bearing_designation_exists("nu205") is False
+    assert bearing_designation_exists("Nu205") is False
+    assert bearing_designation_exists("") is False
+
+
+def test_lowercase_designation_rejected_by_load_bearing():
+    with pytest.raises(FileNotFoundError, match="轴承型号"):
+        load_bearing("nu205")
+
+
+def test_bearing_spec_schema_rejects_lowercase_designation():
+    """schema 校验链须同样拒绝小写型号，保证 .epsmodel 跨平台可移植。"""
+    from epsloadpath.schemas.inputs import BearingSpec
+
+    ok = BearingSpec(name="L", position_x_mm=0.0, designation="NU205")
+    assert ok.designation == "NU205"
+
+    with pytest.raises(ValidationError, match="参数库"):
+        BearingSpec(name="L", position_x_mm=0.0, designation="nu205")

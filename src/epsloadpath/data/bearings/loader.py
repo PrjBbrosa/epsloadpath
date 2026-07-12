@@ -1,5 +1,6 @@
 """轴承参数库加载与 e/Y 插值。"""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -8,9 +9,25 @@ from epsloadpath.schemas.bearing_data import BearingData
 _DATA_DIR = Path(__file__).parent
 
 
+@lru_cache(maxsize=1)
+def _available_designations() -> frozenset[str]:
+    """扫描参数库目录，返回实际文件名对应的规范型号集合（区分大小写）。"""
+    return frozenset(
+        entry[: -len(".json")]
+        for entry in os.listdir(_DATA_DIR)
+        if entry.endswith(".json")
+    )
+
+
 def bearing_designation_exists(designation: str) -> bool:
-    """返回型号是否存在于受版本管理的本地轴承参数库。"""
-    return bool(designation) and (_DATA_DIR / f"{designation}.json").is_file()
+    """返回型号是否精确（区分大小写）命中本地轴承参数库文件名。
+
+    以 ``os.listdir`` 建立的规范型号集合做成员判断，替代直接用
+    ``open()`` / ``is_file()`` 探测。后者在大小写不敏感文件系统（如
+    macOS）上会把 ``nu205`` 误判为命中 ``NU205.json``，导致同一
+    ``.epsmodel`` 通过校验后在大小写敏感部署（Linux）上校验失败。
+    """
+    return bool(designation) and designation in _available_designations()
 
 
 @lru_cache(maxsize=None)
